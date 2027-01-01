@@ -12,6 +12,5 @@
 *.msi
 *.zip
 *.log
-/assets/Graphite-Calc.ico
 .DS_Store
 Thumbs.db
