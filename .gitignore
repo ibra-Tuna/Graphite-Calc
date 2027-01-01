@@ -1,0 +1,17 @@
+# Blood-generated artifacts and local compiler caches
+/native/.blood/
+/native/build/
+/native/target/
+/build/
+/dist/
+/out/
+*.exe
+*.pdb
+*.obj
+*.ilk
+*.msi
+*.zip
+*.log
+/assets/Graphite-Calc.ico
+.DS_Store
+Thumbs.db

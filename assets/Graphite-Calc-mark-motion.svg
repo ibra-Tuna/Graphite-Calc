@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="Graphite Calc animated mark">
+  <title>Graphite Calc animated mark</title>
+  <style>
+    .top { d: path('M36 116V80L82 32H176L220 76V100H179L157 72H99L76 96V116Z'); }
+    .bottom { d: path('M36 128H76V160L99 184H160L180 164V150H130V116H220V180L176 224H82L36 178Z'); }
+    @media (prefers-reduced-motion: no-preference) {
+      .top { animation: top-seam 360ms cubic-bezier(.2,.8,.2,1) both; }
+      .bottom { animation: bottom-seam 360ms cubic-bezier(.2,.8,.2,1) both; }
+    }
+    @keyframes top-seam {
+      from { d: path('M36 122V80L82 32H176L220 76V100H179L157 72H99L76 96V122Z'); }
+      to { d: path('M36 116V80L82 32H176L220 76V100H179L157 72H99L76 96V116Z'); }
+    }
+    @keyframes bottom-seam {
+      from { d: path('M36 122H76V160L99 184H160L180 164V150H130V116H220V180L176 224H82L36 178Z'); }
+      to { d: path('M36 128H76V160L99 184H160L180 164V150H130V116H220V180L176 224H82L36 178Z'); }
+    }
+  </style>
+  <path class="top" d="M36 116V80L82 32H176L220 76V100H179L157 72H99L76 96V116Z"/>
+  <path class="bottom" d="M36 128H76V160L99 184H160L180 164V150H130V116H220V180L176 224H82L36 178Z"/>
+</svg>
