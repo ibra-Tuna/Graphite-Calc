@@ -11,7 +11,7 @@ A native, offline Windows scientific calculator built with [Blood](https://blood
 ## Design and intended feature set
 
 - Nine modes: Standard, Scientific, Programmer, Graphing, Equation solver, Matrices, Statistics, Unit converter and Date math.
-- Carbon dark theme with white default accent, four selectable themes, custom accent, and an optional function preview.
+- Carbon dark theme with white default accent, four selectable themes, custom accent, theme wipe animation, distinct accent splash animation, and an optional function preview.
 - Native vector controls, keyboard-first input, readable mathematical notation, responsive window layout, local history, memory and saved calculations.
 - Offline calculations. Currency rates, if supported, are supplied manually.
 

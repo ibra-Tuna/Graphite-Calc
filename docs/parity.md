@@ -36,7 +36,7 @@ The reference uses Decimal.js at 36 significant digits and exponent range ±5000
 ## Release checklist (fail closed)
 
 1. Pinned Windows x86-64 Blood compiler and dependencies verified by SHA-256; package lock committed.
-2. Native tests pass for all claimed features. Native math display and UI verified, keyboard and accessibility evaluated.
+2. Native tests pass for all claimed features. Native math display and UI verified, keyboard and accessibility evaluated. Theme changes use a wipe; accent changes use a distinct splash. Both respect reduced-motion and animation settings.
 3. Windows CI builds the actual EXE and exercises native window startup/render and a controlled exit; run on a real target Windows machine for smoke checks if CI lacks usable graphics.
 4. Installer installs and uninstalls cleanly in an isolated target directory, shows matching version/icon, creates expected shortcut, never removes unrelated user files.
 5. App runs offline after install, no downloaded scripts or runtime network dependency.
