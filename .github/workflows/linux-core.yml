@@ -1,0 +1,45 @@
+name: Linux native core verification
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: linux-core-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify-core:
+    name: Native Blood / calculation and storage tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      BLOOD_JOBS: '2'
+    steps:
+      - name: Checkout exact revision
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Verify and extract pinned Linux compiler
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/graphite-blood"
+          mkdir -p "$root"
+          curl --fail --location --proto '=https' --retry 3 --connect-timeout 20 --max-time 300 \
+            https://github.com/anomalyco/blood/releases/download/v0.0.30/blood-0.0.30-linux-x86_64.tar.gz \
+            --output "$root/compiler.tar.gz"
+          echo "634709a5df3dcea0b6922ad6d48c426cfe92987f1457c4a13e678ab4915cf1ab  $root/compiler.tar.gz" | sha256sum -c -
+          mkdir "$root/toolchain"
+          tar -xzf "$root/compiler.tar.gz" -C "$root/toolchain"
+          "$root/toolchain/blood" --version | grep 'blood 0\.0\.30'
+          clang --version
+          echo "BLOOD_BIN=$root/toolchain/blood" >> "$GITHUB_ENV"
+          echo "BLOOD_STD_STORE=$root/toolchain/std-store" >> "$GITHUB_ENV"
+          echo "BLOOD_CACHE_DIR=$RUNNER_TEMP/blood-cache" >> "$GITHUB_ENV"
+          echo "BLOOD_CC=$(command -v clang)" >> "$GITHUB_ENV"
+      - name: Native core and scoped storage regression tests
+        shell: bash
+        run: bash scripts/Test-Core.sh

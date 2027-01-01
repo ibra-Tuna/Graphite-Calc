@@ -1,0 +1,21 @@
+namespace graphite_calc
+fn to_hex(color: u32) -> str {
+    let chars = "0123456789ABCDEF"
+    let out = ""
+    for i in 0..6u64 {
+        let idx = ((color >> ((5u64-i)*4).to_u32()) & 15u32).to_u64()
+        out.push(chars[idx..idx+1])
+    }
+    out
+}
+fn save_state(s: State) needs { std.sys.Env, std.sys.Fs } {
+    let memory = if s.memory.is_finite() { "${s.memory}" } else { "0" }
+    let ans = if s.ans.is_finite() { "${s.ans}" } else { "0" }
+    let records = [storage.Entry { expression:r.expression.clone(),result:r.result.clone(),saved:r.saved,mode:r.mode,degrees:r.degrees } for r in s.records]
+    let _ = storage.save(storage.Snapshot {theme:s.theme,accent:s.accent,mode:s.mode,degrees:s.degrees,preview:s.preview,history_visible:s.history_visible,motion:s.animation,precision:s.precision,memory,ans,memory_exact:s.memory_exact.clone(),ans_exact:s.ans_exact.clone(),records})
+}
+fn load_state() -> State needs { std.sys.Env, std.sys.Fs } {
+    let .Some(t) = storage.load() else { return State {} }
+    let records = [Record {expression:r.expression.clone(),result:r.result.clone(),saved:r.saved,mode:r.mode,degrees:r.degrees} for r in t.records]
+    State {theme:t.theme,accent:t.accent,accent_text:to_hex(t.accent),mode:t.mode,degrees:t.degrees,preview:t.preview,history_visible:t.history_visible,animation:t.motion,precision:t.precision,memory:std.num.parse_f64(t.memory) ?? 0.0,ans:std.num.parse_f64(t.ans) ?? 0.0,records,fields:initial_fields(t.mode),memory_exact:t.memory_exact.clone(),ans_exact:t.ans_exact.clone()}
+}

@@ -4,38 +4,48 @@
 
 # Graphite Calc
 
-A native, offline Windows scientific calculator built with [Blood](https://blood-lang.org/). Graphite Calc brings a monochrome, precision-focused interface to everyday calculations, graphing and scientific work.
+A native, offline Windows scientific calculator built with [Blood](https://blood-lang.org/), with a monochrome, precision-focused interface.
 
-**Status: native implementation in development.** No Windows release or installer is published until the native build and verification gates pass. This repository is not an HTML calculator or a webview wrapper.
+**Status: native implementation in verification.** This is the genuine Blood implementation, not an HTML calculator or a webview wrapper. Native Windows artifacts are not published until the build, installer and actual desktop acceptance gates pass. See [native port status](docs/NATIVE_STATUS.md).
 
 ## Design and intended feature set
 
 - Nine modes: Standard, Scientific, Programmer, Graphing, Equation solver, Matrices, Statistics, Unit converter and Date math.
-- Carbon dark theme with white default accent, four selectable themes, custom accent, theme wipe animation, distinct accent splash animation, and an optional function preview.
-- Native vector controls, keyboard-first input, readable mathematical notation, responsive window layout, local history, memory and saved calculations.
-- Offline calculations. Currency rates, if supported, are supplied manually.
+- Carbon dark theme, white default accent, four themes, custom accents, optional function preview, distinct theme wipe and accent splash transitions.
+- Native vector controls, keyboard input, mathematical notation, responsive window layout, and local history, memory and saved calculations.
+- Offline computations; manual currency rates.
 
-The previously verified Graphite Calc 2.1 reference defines the visual and behavioral target; native parity is evaluated separately. See [parity and release criteria](docs/parity.md). The Blood toolchain and native Windows support are experimental; build and runtime verification is mandatory.
+The Graphite Calc 2.1 reference defines the design and interaction target; this port is independently tested. Precision and supported behavior can differ from the reference. Read the [engine contract](docs/ENGINE.md) and [parity and release criteria](docs/parity.md).
 
-## Build from source
+## Build and verify
 
-The pinned compiler is Blood **0.0.30**. Windows x86-64 requires its documented Windows prerequisites: LLVM/Clang, lld-link, Visual Studio C++ Build Tools and the Windows SDK.
+Pin Blood **0.0.30**, LLVM/Clang 16+, MSVC C++ Desktop Build Tools and Windows SDK. Follow [Windows packaging instructions](docs/WINDOWS_PACKAGING.md) entirely before building.
 
-Follow the official [Windows bootstrap guide](https://github.com/anomalyco/blood/blob/v0.0.30/docs/windows-bootstrap.md). The native build scripts, tests, and installer instructions will be included with the implementation; for now, this branch is the project foundation.
+From the repository root in PowerShell 7 on Windows x64:
+
+```powershell
+.\scripts\Install-WindowsTools.ps1
+# Set BLOOD_BIN and INNO_ISCC to the printed verified paths when running locally.
+.\scripts\Build-Windows.ps1 -AppVersion 0.1.0
+.\scripts\Package-Windows.ps1 -AppVersion 0.1.0
+```
+
+The Windows workflow performs native compiler checks, tests, PE validation, actual executable and GUI smoke, builds the custom installer, and verifies install/uninstall safety. Linux core CI runs the exact same engine and persistence source separately from native UI dependencies.
 
 ## Project layout
 
-- `assets/` — approved Layer G identity, logos, vector banner, Windows icon source and font license.
-- `native/` — Blood source and tests (under development).
-- `installer/` and `scripts/` — native installer and reproducible build tooling (under development).
-- `docs/` — release criteria, documented limitations and development guidance.
+- `native/` — Blood application, calculation engine, persistence and tests; exact dependencies in package.lock.
+- `assets/` — approved Layer G logos, banners, app icon and Windows ICO.
+- `installer/` and `scripts/` — custom installer and pinned build/test scripts.
+- `tests/` — isolated native core/storage test manifests.
+- `docs/` — engine contracts, storage, verification and release guidance.
 
 ## Releases
 
-Only verified Windows-native executables and installers will be published under [Releases](https://github.com/ibra-Tuna/Graphite-Calc/releases). The installer will include the application icon, shortcuts and an uninstall path. No installer is currently available. Do not download unofficial binaries.
+Only verified Windows-native executables and installers will be published under [Releases](https://github.com/ibra-Tuna/Graphite-Calc/releases). The installer will run per user, include the approved icon and shortcuts, and leave user settings intact on uninstall. There is no official release at present.
 
 ## Security and contributions
 
-Read [SECURITY.md](SECURITY.md) and [CONTRIBUTING.md](CONTRIBUTING.md). All releases are gated by native Windows build and verification evidence. The project does not send calculations or history to a service.
+Read [SECURITY.md](SECURITY.md) and [CONTRIBUTING.md](CONTRIBUTING.md). The calculator uses local state and does not send expressions or history to a service.
 
-The repository's project license has not yet been selected. The included Inter assets retain their [SIL Open Font License](assets/Inter-LICENSE.txt); a public repository does not itself grant a license for other project files.
+The project's license has not yet been selected. Inter assets retain their [SIL Open Font License](assets/Inter-LICENSE.txt); Blood and other dependencies retain their upstream licenses. A public repository does not itself grant a license for other project files.

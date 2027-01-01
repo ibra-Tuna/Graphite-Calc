@@ -1,0 +1,342 @@
+namespace engine.exact
+
+/// Exact rational results are preserved independently of the rounded display.
+/// The binary64 approximation is optional and never used to compute exact operations.
+pub struct ExactResult {
+    pub supported: bool
+    pub ok: bool
+    pub text: str
+    pub exact: str
+    pub value: f64
+    pub binary64_available: bool
+}
+
+pub struct ExactError {
+    pub message: str
+    pub unsupported: bool = false
+}
+
+const MAX_BITS: u64 = 35000u64
+const MAX_EXPONENT: i64 = 5000i64
+const MAX_FACTORIAL: u64 = 500u64
+
+fn failure(message: str) -> ExactError { ExactError { message: message.clone() } }
+fn unsupported() -> ExactError { ExactError { message: "Requires approximate evaluation", unsupported: true } }
+
+/// Bounds rational components before downstream arithmetic can allocate excessive memory.
+fn bounded(value: rational.Rational) -> rational.Rational fails { ExactError } {
+    if value.num().bit_len() > MAX_BITS || value.den().bit_len() > MAX_BITS {
+        fail failure("Exact rational is too large")
+    }
+    value.clone()
+}
+
+fn digit(b: u8) -> bool { b >= 48u8 && b <= 57u8 }
+fn letter(b: u8) -> bool { (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) }
+
+/// Limit scientific notation before calling upstream's much larger generic parser.
+pub fn parse_exact(text: str) -> rational.Rational fails { ExactError } {
+    if text.len() == 0u64 || text.len() > 320u64 { fail failure("Invalid number length") }
+    let i: u64 = 0
+    while i < text.len() {
+        let b = text.byte(i)
+        if b == 101 || b == 69 {
+            i += 1u64
+            if i < text.len() && (text.byte(i) == 43 || text.byte(i) == 45) {
+                i += 1u64
+            }
+            if i == text.len() { fail failure("Invalid exponent") }
+            let exp = 0i64
+            while i < text.len() {
+                let d = text.byte(i)
+                if !digit(d) { fail failure("Invalid exponent") }
+                exp = exp * 10i64 + (d - 48u8).to_i64()
+                if exp > MAX_EXPONENT { fail failure("Exponent outside -5000 to 5000") }
+                i += 1u64
+            }
+            break
+        }
+        i += 1u64
+    }
+    let n = rational.Rational.parse(text) catch {
+        std.Malformed { .. } => { fail failure("Invalid number") }
+        std.DivByZero {} => { fail failure("Cannot divide by zero") }
+    }
+    bounded(n)?
+}
+
+fn pow10(exp: i64) -> rational.Rational fails { ExactError } {
+    if exp > MAX_EXPONENT + 40i64 || exp < -MAX_EXPONENT - 40i64 { fail failure("Result outside exponent range") }
+    rational.Rational.from_i64(10).pow(exp.to_i32()) catch {
+        std.DivByZero {} => { fail failure("Cannot divide by zero") }
+        std.Overflow {} => { fail failure("Exponent outside exact range") }
+    }
+}
+
+fn divide(a: rational.Rational, b: rational.Rational) -> rational.Rational fails { ExactError } {
+    let result = a.div(b) catch { std.DivByZero {} => { fail failure("Cannot divide by zero") } }
+    bounded(result)?
+}
+
+fn integer_power(a: rational.Rational, b: rational.Rational) -> rational.Rational fails { ExactError } {
+    if !b.is_int() { fail unsupported() }
+    let e = b.num().to_i64_checked() catch { std.Overflow {} => { fail failure("Exponent outside -5000 to 5000") } }
+    if e < -10000 || e > 10000 { fail failure("Power exponent outside -10000 to 10000") }
+    let magnitude = if e < 0i64 { (-e).to_u64() } else { e.to_u64() }
+    let num_bits = a.num().bit_len()
+    let den_bits = a.den().bit_len()
+    if num_bits * magnitude > MAX_BITS || den_bits * magnitude > MAX_BITS { fail failure("Exact rational is too large") }
+    let value = a.pow(e.to_i32()) catch {
+        std.DivByZero {} => { fail failure("Cannot divide by zero") }
+        std.Overflow {} => { fail failure("Result outside exact range") }
+    }
+    bounded(value)?
+}
+
+fn factorial(value: rational.Rational) -> rational.Rational fails { ExactError } {
+    if !value.is_int() || value.is_neg() { fail failure("Factorial accepts integers from 0 to 500") }
+    let n = value.num().to_u64_checked() catch {
+        std.Overflow {} => { fail failure("Factorial accepts integers from 0 to 500") }
+    }
+    if n > MAX_FACTORIAL { fail failure("Factorial accepts integers from 0 to 500") }
+    let result = rational.Rational.one()
+    for i in 1u64..=n { result = result.mul(rational.Rational.from_u64(i)) }
+    bounded(result)?
+}
+
+fn trim_fraction(value: str) -> str {
+    let dot = false
+    for i in 0u64..value.len() {
+        if value.byte(i) == 46u8 { dot = true }
+    }
+    if !dot { return value.clone() }
+    let end = value.len()
+    while end > 0u64 && value.byte(end - 1u64) == 48u8 { end -= 1u64 }
+    if end > 0u64 && value.byte(end - 1u64) == 46u8 { end -= 1u64 }
+    value[0u64..end].clone()
+}
+
+/// Rounds significant digits by exact rational arithmetic (half away from zero).
+/// Uses the calculator's existing fixed/scientific notation thresholds.
+pub fn format_exact(value: rational.Rational, digits: u64) -> str fails { ExactError } {
+    if digits < 1u64 || digits > 36u64 { fail failure("Precision must be between 1 and 36 significant digits") }
+    if value.is_zero() { return "0" }
+    let a = value.abs()
+    let nd = a.num().to_str().len().to_i64()
+    let dd = a.den().to_str().len().to_i64()
+    let exponent = nd - dd
+    if exponent < -MAX_EXPONENT - 1i64 || exponent > MAX_EXPONENT + 1i64 { fail failure("Result outside exponent range") }
+    if a.lt(pow10(exponent)?) { exponent -= 1i64 }
+    if exponent < -MAX_EXPONENT || exponent > MAX_EXPONENT { fail failure("Result outside exponent range") }
+    let factor = pow10(exponent - digits.to_i64() + 1i64)?
+    let scaled = divide(a, factor)?
+    let rounded = scaled.round()
+    let mantissa = rounded.to_str()
+    if mantissa.len() > digits {
+        exponent += 1i64
+        mantissa = mantissa[0u64..digits].clone()
+    }
+    if exponent > MAX_EXPONENT { fail failure("Result outside exponent range") }
+    let out = std.text.with_capacity(digits + 24u64)
+    if value.is_neg() { out.push("-") }
+    if exponent >= digits.to_i64() || exponent < -6i64 {
+        out.push(mantissa[0u64..1u64])
+        let tail = mantissa.len()
+        while tail > 1u64 && mantissa.byte(tail - 1u64) == 48u8 { tail -= 1u64 }
+        if tail > 1u64 { out.push("."); out.push(mantissa[1u64..tail]) }
+        out.push("e")
+        out.push("$exponent")
+        return out
+    } else if exponent < 0i64 {
+        out.push("0.")
+        for _i in 0i64..(-exponent - 1i64) { out.push_byte(48u8) }
+        out.push(mantissa)
+    } else {
+        let point = (exponent + 1i64).to_u64()
+        out.push(mantissa[0u64..point])
+        if point < mantissa.len() { out.push("."); out.push(mantissa[point..mantissa.len()]) }
+    }
+    trim_fraction(out)
+}
+
+struct Parser {
+    text: str
+    ans: str
+    pos: u64 = 0u64
+    standard: bool
+    relative_percent: bool = false
+}
+
+fn peek(mut p: Parser) -> u8 {
+    while p.pos < p.text.len() && (p.text.byte(p.pos) == 32u8 || p.text.byte(p.pos) == 9u8) { p.pos += 1u64 }
+    if p.pos < p.text.len() { p.text.byte(p.pos) } else { 0u8 }
+}
+fn accept(mut p: Parser, b: u8) -> bool {
+    if peek(mut p) != b { return false }
+    p.pos += 1u64
+    true
+}
+
+fn number(mut p: Parser) -> rational.Rational fails { ExactError } {
+    let begin = p.pos
+    while p.pos < p.text.len() && digit(p.text.byte(p.pos)) { p.pos += 1u64 }
+    if p.pos < p.text.len() && p.text.byte(p.pos) == 46u8 {
+        p.pos += 1u64
+        while p.pos < p.text.len() && digit(p.text.byte(p.pos)) { p.pos += 1u64 }
+    }
+    if p.pos < p.text.len() && (p.text.byte(p.pos) == 101u8 || p.text.byte(p.pos) == 69u8) {
+        let end = p.pos
+        p.pos += 1u64
+        if p.pos < p.text.len() && (p.text.byte(p.pos) == 43u8 || p.text.byte(p.pos) == 45u8) { p.pos += 1u64 }
+        let start = p.pos
+        while p.pos < p.text.len() && digit(p.text.byte(p.pos)) { p.pos += 1u64 }
+        if p.pos == start { p.pos = end }
+    }
+    parse_exact(p.text[begin..p.pos])?
+}
+
+fn primary(mut p: Parser) -> rational.Rational fails { ExactError } {
+    let c = peek(mut p)
+    if accept(mut p, 40u8) {
+        let value = sum(mut p)?
+        if !accept(mut p, 41u8) { fail failure("Check parentheses") }
+        return value
+    }
+    if digit(c) || c == 46u8 { return number(mut p)? }
+    if letter(c) {
+        let begin = p.pos
+        while p.pos < p.text.len() && letter(p.text.byte(p.pos)) { p.pos += 1u64 }
+        let name = std.text.ascii_lower_str(p.text[begin..p.pos].clone())
+        if name == "ans" {
+            if p.ans.len() == 0u64 { fail unsupported() }
+            // Ans is canonical internal rational text, which can be longer than expression input.
+            let slash = false
+            for i in 0u64..p.ans.len() {
+                let b = p.ans.byte(i)
+                if digit(b) || (i == 0u64 && b == 45u8) { continue }
+                if b == 47u8 && !slash { slash = true; continue }
+                fail failure("Invalid Ans state")
+            }
+            let n = rational.Rational.parse(p.ans) catch {
+                std.Malformed { .. } => { fail failure("Invalid Ans state") }
+                std.DivByZero {} => { fail failure("Invalid Ans state") }
+            }
+            return bounded(n)?
+        }
+        if name != "abs" && name != "ceil" && name != "floor" && name != "round" && name != "inv" { fail unsupported() }
+        if !accept(mut p, 40u8) { fail failure("Use parentheses after a function") }
+        let x = sum(mut p)?
+        if !accept(mut p, 41u8) { fail failure("Check parentheses") }
+        return match name {
+            "abs" => x.abs()
+            "ceil" => x.ceil()
+            "floor" => x.floor()
+            "round" => x.round()
+            _ => divide(rational.Rational.one(), x)?
+        }
+    }
+    fail failure("Complete the expression")
+}
+
+fn postfix(mut p: Parser) -> rational.Rational fails { ExactError } {
+    let value = primary(mut p)?
+    p.relative_percent = false
+    while true {
+        if accept(mut p, 37u8) {
+            value = divide(value, rational.Rational.from_i64(100))?
+            p.relative_percent = true
+        } else if accept(mut p, 33u8) {
+            value = factorial(value)?
+            p.relative_percent = false
+        } else { break }
+    }
+    value
+}
+
+fn power(mut p: Parser) -> rational.Rational fails { ExactError } {
+    let value = postfix(mut p)?
+    if !accept(mut p, 94u8) { return value }
+    let exponent = unary(mut p)?
+    p.relative_percent = false
+    integer_power(value, exponent)?
+}
+fn unary(mut p: Parser) -> rational.Rational fails { ExactError } {
+    if accept(mut p, 45u8) {
+        let value = unary(mut p)?.neg()
+        p.relative_percent = false
+        return value
+    }
+    if accept(mut p, 43u8) {
+        let value = unary(mut p)?
+        p.relative_percent = false
+        return value
+    }
+    power(mut p)?
+}
+
+fn product(mut p: Parser) -> rational.Rational fails { ExactError } {
+    let value = unary(mut p)?
+    while true {
+        if accept(mut p, 42u8) {
+            value = bounded(value.mul(unary(mut p)?))?
+            p.relative_percent = false
+        } else if accept(mut p, 47u8) {
+            value = divide(value, unary(mut p)?)?
+            p.relative_percent = false
+        } else if peek(mut p) == 109u8 && p.pos + 3u64 <= p.text.len() && p.text[p.pos..p.pos+3u64] == "mod" {
+            p.pos += 3u64
+            let b = unary(mut p)?
+            let rem = value.rem(b) catch { std.DivByZero {} => { fail failure("Cannot divide by zero") } }
+            value = bounded(rem)?
+            p.relative_percent = false
+        } else if peek(mut p) == 40u8 || letter(peek(mut p)) {
+            value = bounded(value.mul(unary(mut p)?))?
+            p.relative_percent = false
+        } else { break }
+    }
+    value
+}
+
+fn sum(mut p: Parser) -> rational.Rational fails { ExactError } {
+    let value = product(mut p)?
+    while true {
+        if accept(mut p, 43u8) {
+            let b = product(mut p)?
+            value = bounded(value.add(if p.standard && p.relative_percent { value.mul(b) } else { b }))?
+            p.relative_percent = false
+        } else if accept(mut p, 45u8) {
+            let b = product(mut p)?
+            value = bounded(value.sub(if p.standard && p.relative_percent { value.mul(b) } else { b }))?
+            p.relative_percent = false
+        } else { break }
+    }
+    value
+}
+
+fn calculate(expr: str, ans: str, standard: bool) -> rational.Rational fails { ExactError } {
+    if expr.len() == 0u64 || expr.len() > 320u64 { fail failure("Expression length out of range") }
+    if ans.len() > 22000u64 { fail failure("Ans state too large") }
+    for i in 0..expr.len() { if expr.byte(i) == 0 { fail failure("Invalid null byte") } }
+    let text = expr.replace("−", "-").replace("×", "*").replace("÷", "/").replace("²", "^2").replace("³", "^3").replace("π", "pi")
+    let p = Parser { text, ans: ans.clone(), standard }
+    let value = sum(mut p)?
+    if peek(mut p) != 0u8 { fail failure("Check the expression") }
+    bounded(value)?
+}
+
+pub fn evaluate_with_ans(expr: str, ans: str, digits: u64, standard: bool) -> ExactResult {
+    let n = calculate(expr, ans, standard) catch {
+        ExactError { message, unsupported } => {
+            return ExactResult { supported: !unsupported, ok: false, text: message, exact: "", value: 0.0, binary64_available: false }
+        }
+    }
+    let text = format_exact(n, digits) catch {
+        ExactError { message, unsupported } => {
+            return ExactResult { supported: !unsupported, ok: false, text: message, exact: "", value: 0.0, binary64_available: false }
+        }
+    }
+    let value = n.to_f64()
+    ExactResult { supported: true, ok: true, text, exact: n.to_str(), value, binary64_available: value.is_finite() && (value != 0.0 || n.is_zero()) }
+}
+
+pub fn evaluate(expr: str, digits: u64, standard: bool) -> ExactResult { evaluate_with_ans(expr, "", digits, standard) }

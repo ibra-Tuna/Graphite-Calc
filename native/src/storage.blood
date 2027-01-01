@@ -1,0 +1,302 @@
+namespace storage
+
+// The format is versioned line records. User text is UTF-8 hex, so even tabs,
+// line breaks and arbitrary Unicode cannot escape a record field.
+const VERSION: str = "GRAPHITE_STATE_V1"
+const MAX_FILE: u64 = 524288
+const MAX_RECORDS: u64 = 100
+const MAX_EXPRESSION: u64 = 400
+const MAX_RESULT: u64 = 1500
+const MAX_NUMBER: u64 = 400
+const MAX_EXACT: u64 = 12000
+
+pub struct Entry {
+    pub expression: str
+    pub result: str
+    pub saved: bool = false
+    pub mode: u64 = 1
+    pub degrees: bool = false
+}
+
+pub struct Snapshot {
+    pub theme: u64 = 0
+    pub accent: u32 = 0xffffff
+    pub mode: u64 = 1
+    pub degrees: bool = false
+    pub preview: bool = false
+    pub history_visible: bool = true
+    pub motion: bool = true
+    pub precision: u64 = 10
+    pub memory: str = "0"
+    pub ans: str = "0"
+    pub ans_exact: str = ""
+    pub memory_exact: str = ""
+    pub records: Vec<Entry> = []
+}
+
+fn bit(v: bool) -> str { if v { "1" } else { "0" } }
+fn read_bit(v: str, fallback: bool) -> bool {
+    if v == "0" { false } else if v == "1" { true } else { fallback }
+}
+fn read_bounded(v: str, max: u64, fallback: u64) -> u64 {
+    let n = std.num.parse_u64(v) ?? fallback
+    if n <= max { n } else { fallback }
+}
+fn clean_precision(v: u64) -> u64 {
+    if v == 8 || v == 10 || v == 12 || v == 15 { v } else { 10 }
+}
+fn clean_number(v: str) -> str {
+    if v.len() == 0 || v.len() > MAX_NUMBER { return "0" }
+    let i: u64 = 0
+    if v.byte(0) == 43 || v.byte(0) == 45 { i += 1 }
+    let digits: u64 = 0
+    let dot = false
+    while i < v.len() {
+        let c = v.byte(i)
+        if c >= 48 && c <= 57 { digits += 1; i += 1; continue }
+        if c == 46 && !dot { dot = true; i += 1; continue }
+        break
+    }
+    if digits == 0 { return "0" }
+    if i < v.len() {
+        if v.byte(i) != 101 && v.byte(i) != 69 { return "0" }
+        i += 1
+        if i < v.len() && (v.byte(i) == 43 || v.byte(i) == 45) { i += 1 }
+        let count: u64 = 0
+        while i < v.len() && v.byte(i) >= 48 && v.byte(i) <= 57 {
+            count += 1; i += 1
+        }
+        if count == 0 || count > 6 { return "0" }
+    }
+    if i == v.len() { v.clone() } else { "0" }
+}
+fn clean_exact(v: str) -> str {
+    if v.len() == 0 || v.len() > MAX_EXACT { return "" }
+    let i: u64 = 0
+    if v.byte(0) == 45 { i += 1 }
+    let numerator: u64 = 0
+    while i < v.len() && v.byte(i) >= 48 && v.byte(i) <= 57 { i += 1; numerator += 1 }
+    if numerator == 0 { return "" }
+    if i == v.len() { return v.clone() }
+    if v.byte(i) != 47 { return "" }
+    i += 1
+    let denominator: u64 = 0
+    let nonzero = false
+    while i < v.len() && v.byte(i) >= 48 && v.byte(i) <= 57 {
+        if v.byte(i) != 48 { nonzero = true }
+        denominator += 1; i += 1
+    }
+    if i == v.len() && denominator > 0 && nonzero { v.clone() } else { "" }
+}
+fn hex(v: str) -> str {
+    std.enc.hex_str(std.bytes.of_str(v).view_of())
+}
+fn unhex(v: str, limit: u64) -> Option<str> {
+    if v.len() > limit * 2 || v.len() % 2 != 0 { return .None }
+    let bytes = std.enc.hex_decode_vec(v) catch { std.Malformed { .. } => { return .None } }
+    let s = std.bytes.to_str(bytes.view_of()) catch { std.Malformed { .. } => { return .None } }
+    .Some(s)
+}
+
+pub fn encode(s: Snapshot) -> str {
+    let theme = if s.theme <= 3 { s.theme } else { 0u64 }
+    let mode = if s.mode <= 8 { s.mode } else { 1u64 }
+    let accent = if s.accent <= 0xffffff { s.accent } else { 0xffffffu32 }
+    let out = "$VERSION\nprefs|$theme|$accent|$mode|${bit(s.degrees)}|${bit(s.preview)}|${bit(s.history_visible)}|${bit(s.motion)}|${clean_precision(s.precision)}\n"
+    out.push("memory|${hex(clean_number(s.memory))}\n")
+    out.push("ans|${hex(clean_number(s.ans))}\n")
+    out.push("ans_exact|${hex(clean_exact(s.ans_exact))}\n")
+    out.push("memory_exact|${hex(clean_exact(s.memory_exact))}\n")
+    let start = if s.records.len() > MAX_RECORDS { s.records.len() - MAX_RECORDS } else { 0u64 }
+    for i in start..s.records.len() {
+        let e = s.records[i]
+        if e.expression.len() > MAX_EXPRESSION || e.result.len() > MAX_RESULT || e.mode > 8 { continue }
+        out.push("entry|${e.mode}|${bit(e.degrees)}|${bit(e.saved)}|${hex(e.expression)}|${hex(e.result)}\n")
+    }
+    out
+}
+
+pub fn decode(text: str) -> Option<Snapshot> {
+    if text.len() > MAX_FILE { return .None }
+    let lines = text.split("\n")
+    if lines.len() == 0 || lines[0].trim() != VERSION { return .None }
+    let state = Snapshot {}
+    for i in 1..lines.len() {
+        let fields = lines[i].trim().split("|")
+        if fields.len() == 0 { continue }
+        match fields[0] {
+            "prefs" => {
+                if fields.len() != 9 { continue }
+                state.theme = read_bounded(fields[1], 3, state.theme)
+                state.accent = read_bounded(fields[2], 0xffffff, state.accent.to_u64()).to_u32()
+                state.mode = read_bounded(fields[3], 8, state.mode)
+                state.degrees = read_bit(fields[4], state.degrees)
+                state.preview = read_bit(fields[5], state.preview)
+                state.history_visible = read_bit(fields[6], state.history_visible)
+                state.motion = read_bit(fields[7], state.motion)
+                state.precision = clean_precision(std.num.parse_u64(fields[8]) ?? state.precision)
+            }
+            "memory" => {
+                if fields.len() != 2 { continue }
+                if unhex(fields[1], MAX_NUMBER) is .Some(v) {
+                    state.memory = clean_number(v)
+                }
+            }
+            "ans" => {
+                if fields.len() != 2 { continue }
+                if unhex(fields[1], MAX_NUMBER) is .Some(v) {
+                    state.ans = clean_number(v)
+                }
+            }
+            "ans_exact" => {
+                if fields.len() != 2 { continue }
+                if unhex(fields[1], MAX_EXACT) is .Some(v) { state.ans_exact = clean_exact(v) }
+            }
+            "memory_exact" => {
+                if fields.len() != 2 { continue }
+                if unhex(fields[1], MAX_EXACT) is .Some(v) { state.memory_exact = clean_exact(v) }
+            }
+            "entry" => {
+                if fields.len() != 6 || state.records.len() >= MAX_RECORDS { continue }
+                let mode = std.num.parse_u64(fields[1]) ?? 9
+                if mode > 8 { continue }
+                let .Some(expression) = unhex(fields[4], MAX_EXPRESSION) else { continue }
+                let .Some(result) = unhex(fields[5], MAX_RESULT) else { continue }
+                state.records.push(Entry { expression, result, mode, degrees: read_bit(fields[2], false), saved: read_bit(fields[3], false) })
+            }
+            _ => {}
+        }
+    }
+    .Some(state)
+}
+
+// On Windows use only per-user LOCALAPPDATA. Linux builds can use the usual
+// XDG state directory or HOME; absence of an absolute user directory disables persistence.
+fn directory() -> Option<str> needs { std.sys.Env } {
+    let local = std.sys.Env.var_non_empty("LOCALAPPDATA") ?? ""
+    if std.path.is_abs(local) { return .Some(std.path.join(local, "Graphite Calc")) }
+    if std.path.host_flavor() is .Windows { return .None }
+    let xdg = std.sys.Env.var_non_empty("XDG_STATE_HOME") ?? ""
+    if std.path.is_abs(xdg) { return .Some(std.path.join(xdg, "Graphite Calc")) }
+    let home = std.sys.Env.var_non_empty("HOME") ?? ""
+    if std.path.is_abs(home) { return .Some(std.path.join(home, ".local/state/Graphite Calc")) }
+    .None
+}
+fn plain_directory(path: str) -> bool needs { std.sys.Fs } {
+    let stat = std.sys.Fs.lstat(path) ?? return false
+    stat.kind == .Dir
+}
+fn state_file(path: str) -> bool needs { std.sys.Fs } {
+    let st = std.sys.Fs.lstat(path) ?? return false
+    st.kind == .File && st.len <= MAX_FILE
+}
+pub fn load() -> Option<Snapshot> needs { std.sys.Env, std.sys.Fs } {
+    let .Some(dir) = directory() else { return .None }
+    if !plain_directory(dir) { return .None }
+    let path = std.path.join(dir, "settings.v1")
+    if !state_file(path) { return .None }
+    let data = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => { return .None }
+        std.Malformed { .. } => { return .None }
+    }
+    decode(data)
+}
+pub fn save(s: Snapshot) -> bool needs { std.sys.Env, std.sys.Fs } {
+    let .Some(dir) = directory() else { return false }
+    std.sys.Fs.make_dir_all(dir) ?? return false
+    if !plain_directory(dir) { return false }
+    let path = std.path.join(dir, "settings.v1")
+    // Refuse to replace an unexpected special file or symlink. No deletion or rewrite of unrelated files.
+    let stat = (try std.sys.Fs.lstat(path)).ok()
+    if stat is .Some(st) {
+        if st.kind != .File || st.len > MAX_FILE { return false }
+        // Do not overwrite another schema (e.g. a newer installed version).
+        let old = std.sys.Fs.read_text(path) catch {
+            std.sys.IoError { .. } => { return false }
+            std.Malformed { .. } => { return false }
+        }
+        let lines = old.split("\n")
+        if lines.len() == 0 || lines[0].trim() != VERSION { return false }
+    }
+    let text = encode(s)
+    if text.len() > MAX_FILE { return false }
+    std.sys.Fs.write_atomic(path, std.bytes.of_str(text).view_of()) ?? return false
+    true
+}
+
+test "defaults and exact decimal strings roundtrip" {
+    let .Some(s) = decode(encode(Snapshot {})) else { assert false; return }
+    assert s.theme == 0 && s.accent == 0xffffff && s.mode == 1 && !s.preview && s.motion && s.history_visible
+    assert s.precision == 10 && s.memory == "0" && s.ans == "0"
+    let state = Snapshot { theme: 3, accent: 0x1040a0, mode: 3, degrees: true, preview: true,
+        history_visible: false, motion: false, precision: 15, memory: "1e5000", ans: "-0.12345678901234567890123456789012345",
+        records: [Entry { expression: "π+\n|2", result: "−3\t!", saved: true, mode: 0, degrees: true }] }
+    let .Some(restored) = decode(encode(state)) else { assert false; return }
+    assert restored.theme == 3 && restored.accent == 0x1040a0 && restored.mode == 3 && restored.degrees && restored.preview
+    assert !restored.history_visible && !restored.motion && restored.precision == 15
+    assert restored.memory == "1e5000" && restored.ans == "-0.12345678901234567890123456789012345"
+    assert restored.records.len() == 1 && restored.records[0].expression == "π+\n|2" && restored.records[0].result == "−3\t!"
+    assert restored.records[0].saved && restored.records[0].mode == 0 && restored.records[0].degrees
+}
+test "malformed state cannot crash or adopt invalid preferences" {
+    assert decode("another format") is .None
+    let .Some(s) = decode("GRAPHITE_STATE_V1\nprefs|55|16777216|99|x|x|x|x|11\nmemory|4E614E\nans|312B32\nentry|1|0|1|gg|31\nentry|1|0|1|31|32\n") else { assert false; return }
+    assert s.theme == 0 && s.accent == 0xffffff && s.mode == 1 && s.precision == 10
+    assert s.memory == "0" && s.ans == "0"
+    assert s.records.len() == 1 && s.records[0].expression == "1" && s.records[0].result == "2"
+    assert clean_number("-") == "0" && clean_number("1e") == "0" && clean_number("1e-9999999") == "0"
+    assert clean_number("-.5e-5") == "-.5e-5"
+}
+
+test "atomic save load and local file isolation" {
+    let root = if std.path.host_flavor() is .Windows { "C:/graphite-qa" } else { "/graphite-qa" }
+    let env = std.sys.EnvMap.from([("LOCALAPPDATA", root.clone())])?
+    provide { std.sys.MemFs(), std.sys.Env.Fixed(move env) } {
+        assert load() is .None
+        assert save(Snapshot { theme: 2, ans: "1e5000" })
+        let .Some(first) = load() else { assert false; return }
+        assert first.theme == 2 && first.ans == "1e5000"
+        assert save(Snapshot { theme: 3, ans: "2" })
+        let .Some(second) = load() else { assert false; return }
+        assert second.theme == 3 && second.ans == "2"
+        let dir = std.path.join(root, "Graphite Calc")
+        let path = std.path.join(dir, "settings.v1")
+        let sentinel = std.path.join(dir, "user-created.txt")
+        std.sys.Fs.write(sentinel, std.bytes.of_str("untouched"))?
+        std.sys.Fs.write(path, std.bytes.of_str("GRAPHITE_STATE_V2\nprefs|unknown"))?
+        assert load() is .None
+        assert !save(Snapshot {})
+        assert std.sys.Fs.read_text(path)? == "GRAPHITE_STATE_V2\nprefs|unknown"
+        assert std.sys.Fs.read_text(sentinel)? == "untouched"
+    }
+}
+
+test "exact ratios survive and invalid exact values are refused" {
+    let large = "1"; large.push("0".repeat(5000))
+    let ratio = "$large/3"
+    let .Some(s) = decode(encode(Snapshot { ans_exact: ratio.clone(), memory_exact: "-17/23" })) else { assert false; return }
+    assert s.ans_exact == ratio && s.memory_exact == "-17/23"
+    assert clean_exact("2/0") == "" && clean_exact("-/3") == "" && clean_exact("1e9") == "" && clean_exact("1/2/3") == ""
+    assert clean_exact("-0") == "-0" && clean_exact("1/2") == "1/2"
+}
+
+test "host temp directory save reload and cleanup" {
+    // A unique test-owned temp directory; never access actual LOCALAPPDATA.
+    provide { std.sys.SystemEnv, std.sys.SystemFs } {
+        let tmp = std.r#test.TempDir.with_prefix("graphite-storage-qa")?
+        defer { std.r#test.TempDir.close_quiet(move tmp) }
+        let root = std.r#test.TempDir.path(tmp)
+        let env = std.sys.EnvMap.from([("LOCALAPPDATA", root.clone())])?
+        provide { std.sys.Env.Fixed(move env) } {
+            assert load() is .None
+            assert save(Snapshot { theme: 2, ans_exact: "1/3", records: [Entry { expression: "1/3", result: "0.3333333333" }] })
+            let .Some(first) = load() else { assert false; return }
+            assert first.theme == 2 && first.ans_exact == "1/3" && first.records.len() == 1
+            assert save(Snapshot { theme: 1, ans_exact: "2", memory_exact: "3/7" })
+            let .Some(second) = load() else { assert false; return }
+            assert second.theme == 1 && second.ans_exact == "2" && second.memory_exact == "3/7"
+            let file = std.path.join(std.path.join(root, "Graphite Calc"), "settings.v1")
+            assert std.sys.Fs.read_text(file)?.contains(VERSION)
+        }
+    }
+}

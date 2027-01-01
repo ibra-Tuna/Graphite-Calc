@@ -1,0 +1,42 @@
+namespace graphite_calc
+
+test "fresh app defaults match Carbon reference" {
+    let s = State {}
+    assert s.mode == 1 && s.theme == 0 && s.accent == 0xffffffu32
+    assert !s.preview && s.animation && s.precision == 10
+    assert !s.degrees && parse_hex("#42ABFF") == .Some(0x42abffu32)
+    assert parse_hex("G99999") is .None
+}
+
+test "keypad continues an exact scientific result and keeps history" {
+    let s = State {expression:"500!"}
+    input_key(mut s,"=")
+    assert s.ok && s.ans_exact.len()>1000
+    input_key(mut s,"+"); input_key(mut s,"1"); input_key(mut s,"=")
+    assert s.ok && s.ans_exact.len()>1000 && s.records.len()==2
+}
+
+test "native UI headless declaration covers every mode at desktop size" {
+    let s = State {}
+    let shell = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(256,1220.0,800.0)
+    for mode in 0..9u64 {
+        s.mode = mode; s.fields = initial_fields(mode)
+        scene.invalidate()
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw)
+        assert scene.rect_of(ui.key("frame").child("root").child("workspace")) is .Some
+    }
+}
+
+test "reduced motion snaps theme wipe and accent splash" {
+    let s = State {settings:true}
+    let shell = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(256,1220.0,800.0)
+    scene.prefer(.Instant)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw)
+    s.theme=2; s.theme_serial=1; s.accent=0x42abffu32; s.accent_serial=1
+    scene.invalidate()
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw)
+    assert scene.rect_of(ui.key("frame").child("wipe")) is .None
+    assert scene.rect_of(ui.key("frame").child("splash")) is .None
+}
