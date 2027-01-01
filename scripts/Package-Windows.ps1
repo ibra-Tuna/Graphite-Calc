@@ -11,9 +11,7 @@ if (-not $IsWindows) { throw 'Run this installer packaging script on Windows.' }
 if ($AppVersion -notmatch '^\d+\.\d+\.\d+$') { throw 'AppVersion must be major.minor.patch.' }
 if (-not $InnoIscc) { $InnoIscc = (Get-Command ISCC.exe -ErrorAction Stop).Source }
 $InnoIscc = (Resolve-Path -LiteralPath $InnoIscc).Path
-if ((Get-Item -LiteralPath $InnoIscc).VersionInfo.FileVersion -notmatch '^6\.7\.4(?:\.|$)') {
-    throw 'Pinned Inno Setup 6.7.4 is required.'
-}
+& (Join-Path $PSScriptRoot 'Assert-PinnedInnoSetup.ps1') -Iscc $InnoIscc
 $RepoRoot = (Resolve-Path -LiteralPath $RepoRoot).Path
 $native = Join-Path $RepoRoot 'native'
 $exe = Join-Path $RepoRoot 'build\windows\GraphiteCalc.exe'

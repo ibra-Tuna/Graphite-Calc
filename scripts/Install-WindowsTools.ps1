@@ -45,11 +45,18 @@ $process = Start-Process -FilePath $innoSetup -ArgumentList $innoArgs -Wait -Pas
 if ($process.ExitCode -ne 0) { throw "Inno Setup installation failed: $($process.ExitCode)" }
 $iscc = Join-Path $innoRoot 'ISCC.exe'
 if (-not (Test-Path -LiteralPath $iscc -PathType Leaf)) { throw 'Pinned Inno compiler not found.' }
+$isccHash = (Get-FileHash -LiteralPath $iscc -Algorithm SHA256).Hash
+& (Join-Path $PSScriptRoot 'Assert-PinnedInnoSetup.ps1') -Iscc $iscc -SetupArchive $innoSetup -InstalledHash $isccHash
 
 if ($env:GITHUB_ENV) {
     "BLOOD_BIN=$bloodBin" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
     "INNO_ISCC=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+    "INNO_SETUP_ARCHIVE=$innoSetup" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+    "INNO_ISCC_SHA256=$isccHash" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 }
 if ($env:GITHUB_PATH) { (Split-Path $bloodBin -Parent) | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append }
 Write-Host "Set BLOOD_BIN=$bloodBin"
 Write-Host "Set INNO_ISCC=$iscc"
+
+Write-Host "Set INNO_SETUP_ARCHIVE=$innoSetup"
+Write-Host "Set INNO_ISCC_SHA256=$isccHash"

@@ -15,7 +15,7 @@ A native, offline Windows scientific calculator built with [Blood](https://blood
 - Native vector controls, keyboard input, native TeX-style mathematical notation, responsive window layout, and local history, memory and saved calculations.
 - Offline computations; manual currency rates.
 
-The Graphite Calc 2.1 reference defines the design and interaction target; this port is independently tested. Precision and supported behavior can differ from the reference. Read the [engine contract](docs/ENGINE.md) and [parity and release criteria](docs/parity.md).
+The Graphite Calc 2.1 reference defines the design and interaction target; this port is independently tested. Precision and supported behavior can differ from the reference. Read the [engine contract](docs/ENGINE.md), [native UI](docs/UI.md), and [parity and release criteria](docs/parity.md).
 
 ## Build and verify
 
