@@ -1,0 +1,73 @@
+namespace graphite_calc
+
+/// Native selection plate: buttons stay fixed while the plate's position, width and rounded
+/// geometry interpolate. When a selection changes midway the scheduler retargets from its
+/// current pose rather than restarting at the old label.
+fn segmented(mut v:ui.View<Msg>, key:str, labels:[str], selected:u64, p:Palette, width:f32, animated:bool, pick:|u64| -> Msg) {
+    if labels.len()==0 || width<80.0 {return}
+    let unit=(width-8.0)/labels.len().to_f32()
+    let target=if selected<labels.len(){selected.to_f32()}else{0.0}
+    let pos=if animated {v.spring("$key-pose",target,motion.REFLOW)}else{target}
+    let phase=1.0-(2.0*(pos-pos.floor())-1.0).abs()
+    let extra=unit*0.16*phase
+    let plate_w=unit+extra
+    let raw_x=4.0+unit*pos-extra/2.0
+    let x=if raw_x<4.0{4.0}else if raw_x+plate_w>width-4.0{width-4.0-plate_w}else{raw_x}
+    let rail_st=v.style(ui.Style{bg:.Some(p.key),radius:14.0,clip_children:true})
+    let plate_st=v.style(ui.Style{bg:.Some(p.accent),radius:12.0+phase*2.0,transition:.Snap})
+    v.stack(key,ui.Box{w:.Fixed(width),h:.Fixed(42.0),style:rail_st}) {mut v =>
+        v.row("plate-rail",ui.Box{w:.Fill,h:.Fill,align:.Center}) {mut v =>
+            v.decorative()
+            if selected<labels.len(){
+                v.spacer("offset",.Fixed(x),.Fixed(0.0))
+                v.rect("selection-pill",ui.Box{w:.Fixed(plate_w),h:.Fixed(34.0),style:plate_st})
+            }
+        }
+        v.row("actions",ui.Box{w:.Fill,h:.Fill,align:.Center,pad:ui.Insets.xy(4.0,4.0)}){mut v =>
+            for i in 0..labels.len(){
+                let item=v.style(ui.Style{bg:.Some(ui.Color.clear()),hover_bg:.Some(p.line.with_alpha(0.24)),pressed_bg:.Some(p.line.with_alpha(0.4)),color:.Some(if selected<labels.len() && (i.to_f32()-pos).abs()<0.5 {p.on_accent}else{p.text}),radius:11.0,font:ui.Font.aligned(12.0,ui.FACE_MEDIUM,.Center)})
+                v.button_box("pick$i",labels[i],.Fixed(unit),.Fixed(34.0),item,pick(i))
+                v.describe_radio(i==selected)
+            }
+        }
+    }
+}
+
+/// Anchor is derived from the same fixed rail/toolbar box sizes used in draw. The desktop
+/// panel's bottom aligns with the rail trigger's bottom. At compact widths its right edge
+/// aligns with the rightmost Style trigger and it opens just below the toolbar. It grows
+/// away from that edge instead of animating from an unrelated screen center.
+fn appearance_menu(mut v:ui.View<Msg>,s:State,p:Palette,w:f32,h:f32,narrow:bool,progress:f32){
+    let panel_w=if w<360.0 {w-24.0}else{340.0}
+    let max_h=if h<520.0 {h-116.0}else{386.0}
+    let t=if progress<0.0{0.0}else if progress>1.0{1.0}else{progress}
+    let panel_h=8.0+(max_h-8.0)*t
+    let x=if narrow {w-panel_w-18.0}else{190.0}
+    let y=if narrow {104.0}else{h-14.0-panel_h}
+    let overlay=v.style(ui.Style{overlay:true,blocks_input:true})
+    let backdrop=v.style(ui.Style{overlay:true,blocks_input:true,bg:.Some(rgb(0).with_alpha(0.20))})
+    let pass=v.style(ui.Style{overlay:true,blocks_input:false})
+    let panel=v.style(ui.Style{overlay:true,blocks_input:true,bg:.Some(p.panel),border:.Some(p.line),border_w:1.0,radius:12.0,pad:ui.Insets.all(12.0),clip_children:true,shadow_blur:12.0,shadow_dy:5.0,shadow_alpha:0.28,transition:.Snap})
+    v.stack("appearance-menu",ui.Box{w:.Fill,h:.Fill,style:overlay}) {mut v=>
+        v.key(.Escape,ui.Mods {},.ToggleSettings)
+        v.button_box("dismiss","",.Fill,.Fill,backdrop,.ToggleSettings)
+        v.describe_label("Dismiss appearance menu")
+        v.col("position",ui.Box{w:.Fill,h:.Fill,style:pass}) {mut v=>
+            v.spacer("y",.Fixed(0.0),.Fixed(if y>0.0{y}else{0.0}))
+            v.row("row",ui.Box{w:.Fill,h:.Hug,style:pass}) {mut v=>
+                v.spacer("x",.Fixed(if x>0.0{x}else{0.0}),.Fixed(0.0))
+                v.col("panel",ui.Box{w:.Fixed(panel_w),h:.Fixed(panel_h),style:panel}) {mut v=>
+                    if panel_h>36.0 {
+                        v.scroll("body",ui.Box{w:.Fill,h:.Fill,gap:8.0}) {mut v=>
+                            v.row("menu-title",ui.Box{w:.Fill,gap:6.0,align:.Center}) {mut v=>
+                                v.text("heading","Appearance",title_style(mut v,p,18.0)); v.describe_heading()
+                                v.spacer("fill",.Fill,.Hug); fixed_btn(mut v,"close","Done",p,false,.ToggleSettings)
+                            }
+                            settings(mut v,s,p,panel_w-24.0)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

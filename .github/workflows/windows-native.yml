@@ -1,0 +1,90 @@
+name: Windows native verification
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-native-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify-native:
+    name: Native Blood / Windows installer
+    runs-on: windows-2025
+    timeout-minutes: 35
+    env:
+      CI: 'true'
+      APP_VERSION: '0.1.0'
+    steps:
+      - name: Checkout exact revision
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Install checksummed, pinned Windows build tools
+        shell: pwsh
+        run: .\scripts\Install-WindowsTools.ps1
+
+      - name: Check, test, compile x64 PE and run native executable
+        shell: pwsh
+        run: .\scripts\Build-Windows.ps1 -AppVersion $env:APP_VERSION
+
+      - name: Compile branded installer
+        id: package
+        shell: pwsh
+        run: .\scripts\Package-Windows.ps1 -AppVersion $env:APP_VERSION
+
+      - name: Install, exercise actual native window, self-test, and uninstall
+        id: verify
+        shell: pwsh
+        run: .\scripts\Test-WindowsInstaller.ps1 -AppVersion $env:APP_VERSION
+
+      - name: Upload verified CI candidates (not a published release)
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: graphite-calc-windows-x64-${{ github.sha }}
+          path: |
+            dist/windows/*.exe
+            dist/windows/*.zip
+            dist/windows/SHA256SUMS.txt
+            dist/windows/installer-test.log
+            dist/windows/native-window*.png
+            dist/windows/native-state-*.v1
+            build/windows/native-dependencies.txt
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload failed installation log, if present
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: graphite-calc-installer-failure-${{ github.sha }}
+          path: |
+            dist/windows/installer-test.log
+            dist/windows/native-window*.png
+            dist/windows/native-state-*.v1
+            build/windows/native-dependencies.txt
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Upload UNVERIFIED manual-test candidate after verification failure
+        if: ${{ failure() && steps.package.outcome == 'success' && steps.verify.outcome == 'failure' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: UNVERIFIED-manual-test-candidate-${{ github.sha }}
+          path: |
+            dist/windows/*-setup.exe
+            dist/windows/*-portable.zip
+            dist/windows/SHA256SUMS.txt
+            dist/windows/installer-test.log
+            dist/windows/native-window*.png
+            dist/windows/native-state-*.v1
+            build/windows/native-dependencies.txt
+          if-no-files-found: error
+          retention-days: 7

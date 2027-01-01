@@ -12,4 +12,5 @@ The Layer G mark combines an angular G with a horizontal seam inspired by graphi
 
 Use the monochrome mark on a clear background with space around it. Keep at least the width of the seam opening as clear space. Use the app tile for icons, and use the standalone mark when the wordmark becomes too small to read. Avoid stretching or adding shadows.
 
-Decoded Windows icon SHA-256: `5bfa12a8ee84d42265c9742f30def37714999b12dfa75a1b89b6c076d2be4461`.
+- `Graphite-Calc-social.svg` and `Graphite-Calc-social.png` preserve the original banner artwork in an uncropped 1280 × 640 social-preview layout; only the grid/background and viewBox extend vertically.
+- `mode-icon-paths.json` preserves the original v2.1 rest/active path pairs for the nine mode icons. Regenerate and verify native geometry via `scripts/Generate-ModeIcons.py --check`.

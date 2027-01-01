@@ -1,0 +1,195 @@
+namespace graphite_calc
+
+test "fresh app defaults match Carbon reference" {
+    let s = State {}
+    assert s.mode == 1 && s.theme == 0 && s.accent == 0xffffffu32
+    assert !s.preview && s.animation && s.precision == 10
+    assert !s.degrees && parse_hex("#42ABFF") == .Some(0x42abffu32)
+    assert parse_hex("G99999") is .None
+}
+
+test "keypad continues an exact scientific result and keeps history" {
+    let s = State {expression:"500!"}
+    input_key(mut s,"=")
+    assert s.ok && s.ans_exact.len()>1000
+    input_key(mut s,"+"); input_key(mut s,"1"); input_key(mut s,"=")
+    assert s.ok && s.ans_exact.len()>1000 && s.records.len()==2
+}
+
+test "native UI headless declaration covers every mode at desktop size" {
+    let s = State {}
+    let shell = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(256,1220.0,800.0)
+    for mode in 0..9u64 {
+        s.mode = mode; s.fields = initial_fields(mode)
+        scene.invalidate()
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw)
+        assert scene.rect_of(ui.key("frame").child("root").child("workspace")) is .Some
+    }
+}
+
+test "reduced motion snaps theme wipe and accent splash" {
+    let s = State {settings:true}
+    let shell = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(256,1220.0,800.0)
+    scene.prefer(.Instant)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw)
+    s.theme=2; s.theme_serial=1; s.accent=0x42abffu32; s.accent_serial=1
+    scene.invalidate()
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw)
+    assert scene.rect_of(ui.key("frame").child("wipe")) is .None
+    assert scene.rect_of(ui.key("frame").child("splash")) is .None
+}
+
+test "full motion theme wipe is distinct from accent radial splash" {
+    let theme = State {settings:true}
+    let shell = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(256,1220.0,800.0)
+    scene.prefer(.Full)
+    let _ = scene.step_with(theme,mut shell,ui.OutlineText {},draw)
+    theme.theme=2; theme.theme_serial=1; theme.old_bg=ui.Color.from_rgb(0x080808,1.0)
+    scene.invalidate()
+    let _ = scene.step_with(theme,mut shell,ui.OutlineText {},draw)
+    assert scene.rect_of(ui.key("frame").child("wipe").child("cover")) is .Some
+    assert scene.rect_of(ui.key("frame").child("splash")) is .None
+    assert scene.wants_frame()
+
+    let accent = State {settings:true}
+    let other = ui.Scene.open<Msg>(256,1220.0,800.0)
+    other.prefer(.Full)
+    let _ = other.step_with(accent,mut shell,ui.OutlineText {},draw)
+    accent.accent=0x42abffu32; accent.accent_serial=1
+    other.invalidate()
+    let _ = other.step_with(accent,mut shell,ui.OutlineText {},draw)
+    assert other.rect_of(ui.key("frame").child("splash").child("round-wave")) is .Some
+    assert other.rect_of(ui.key("frame").child("wipe")) is .None
+    assert other.wants_frame()
+}
+
+fn no_change(mut _s:State, move _msg:Msg, move cmds:ui.Cmds<Msg>)->ui.Cmds<Msg> {move cmds}
+
+test "appearance popup anchors to desktop rail and compact toolbar triggers" {
+    let state=State{settings:true}
+    let shell=ui.FakeShell{}
+    let desktop=ui.Scene.open<Msg>(256,1220.0,800.0)
+    desktop.prefer(.Instant)
+    let _=desktop.step_with(state,mut shell,ui.OutlineText{},draw)
+    let .Some(trigger)=desktop.rect_of(ui.key("frame").child("root").child("rail").child("appearance")) else {assert false;return}
+    let .Some(panel)=desktop.rect_of(ui.key("frame").child("appearance-menu").child("position").child("row").child("panel")) else {assert false;return}
+    assert panel.x>=trigger.x+trigger.w && (panel.y+panel.h-trigger.y-trigger.h).abs()<3.0
+    assert panel.x+panel.w<=1220.0 && panel.y>=0.0
+    let compact=ui.Scene.open<Msg>(256,393.0,852.0)
+    compact.prefer(.Instant)
+    let _=compact.step_with(state,mut shell,ui.OutlineText{},draw)
+    let .Some(origin)=compact.rect_of(ui.key("frame").child("root").child("workspace").child("toolbar").child("head").child("appearance")) else {assert false;return}
+    let .Some(menu)=compact.rect_of(ui.key("frame").child("appearance-menu").child("position").child("row").child("panel")) else {assert false;return}
+    assert (menu.x+menu.w-origin.x-origin.w).abs()<3.0 && menu.y>=origin.y+origin.h-3.0
+    assert menu.x>=0.0 && menu.x+menu.w<=393.0
+}
+
+fn theme_pill(scene:ui.Scene<Msg>)->Option<ui.Rect>{
+    scene.rect_of(ui.key("frame").child("appearance-menu").child("position").child("row").child("panel").child("body").child("settings").child("themes").child("plate-rail").child("selection-pill"))
+}
+
+test "native selection pill morphs geometry in full motion and snaps reduced" {
+    let state=State{settings:true}
+    let shell=ui.FakeShell{}
+    let scene=ui.Scene.open<Msg>(256,1220.0,800.0)
+    scene.prefer(.Full)
+    let _=scene.step_with(state,mut shell,ui.OutlineText{},draw)
+    let .Some(before)=theme_pill(scene) else {assert false;return}
+    state.theme=2;scene.invalidate()
+    let _=scene.step_with(state,mut shell,ui.OutlineText{},draw)
+    assert scene.wants_frame()
+    scene.input_with(mut state,.Tick{now_ns:16000000u64},draw,no_change)
+    let _=scene.step_with(state,mut shell,ui.OutlineText{},draw)
+    let .Some(mid)=theme_pill(scene) else {assert false;return}
+    assert mid.x>before.x && mid.w>before.w
+    scene.prefer(.Instant);scene.invalidate()
+    let _=scene.step_with(state,mut shell,ui.OutlineText{},draw)
+    let .Some(after)=theme_pill(scene) else {assert false;return}
+    assert after.x>mid.x && (after.w-before.w).abs()<1.0
+}
+
+test "OS preference disables motion even when scene requests Full" {
+    let state=State{settings:true,system_reduced:true}
+    let fake=ui.FakeShell{}
+    let scene=ui.Scene.open<Msg>(256,1220.0,800.0)
+    scene.prefer(.Full)
+    let _=scene.step_with(state,mut fake,ui.OutlineText{},draw)
+    let .Some(before)=theme_pill(scene) else {assert false;return}
+    state.theme=3;state.theme_serial=1;state.accent_serial=1;scene.invalidate()
+    let _=scene.step_with(state,mut fake,ui.OutlineText{},draw)
+    let .Some(after)=theme_pill(scene) else {assert false;return}
+    assert after.x>before.x && (after.w-before.w).abs()<1.0
+    assert scene.rect_of(ui.key("frame").child("wipe")) is .None
+    assert scene.rect_of(ui.key("frame").child("splash")) is .None
+}
+
+test "persisted exact Ans never becomes false zero for graphing after restart" {
+    let large=engine.evaluate("500!",false,0.0)
+    assert large.ok && !large.binary64_available && large.exact.len()>1000
+    let encoded=storage.encode(storage.Snapshot{ans:"0",ans_exact:large.exact.clone(),memory:"0",memory_exact:large.exact.clone()})
+    let .Some(decoded)=storage.decode(encoded) else {assert false;return}
+    let s=restored_state(decoded)
+    assert !s.ans.is_finite() && !s.memory.is_finite()
+    assert s.ans_exact==large.exact && s.memory_exact==large.exact
+    let g=engine.graph_with_ans("x+ans",false,1.0,s.ans)
+    assert !g.ok
+    let continuation=engine.evaluate_with_ans("ans+1",false,s.ans,s.ans_exact,10,false)
+    assert continuation.ok && continuation.exact!=s.ans_exact
+    let small=restored_state(storage.Snapshot{ans:"0",ans_exact:"1/3",memory:"0",memory_exact:"2/3"})
+    assert (small.ans-1.0/3.0).abs()<1e-12 && (small.memory-2.0/3.0).abs()<1e-12
+}
+
+// Replay Windows host wire events, not just direct reducer calls. The clipboard probe records
+// Copy's routed payload without touching a physical clipboard during the headless native test.
+fn keyboard_probe(mut s:State,move msg:Msg,move cmds:ui.Cmds<Msg>)->ui.Cmds<Msg> {
+    match move msg {
+        .Key(key) => input_key(mut s,key)
+        .Edit(text) => set_expression(mut s,text)
+        .Run => run_tool(mut s)
+        .Copy => s.feedback=s.result.clone()
+        _ => {}
+    }
+    move cmds
+}
+fn send_wire(mut scene:ui.Scene<Msg>,mut s:State,mut shell:ui.FakeShell, ev:ui.engine.HostEvent) {
+    let .Some(input)=ev.input(0.0,0.0) else {assert false;return}
+    scene.input_with(mut s,input,draw,keyboard_probe)
+    let _=scene.step_with(s,mut shell,ui.OutlineText{},draw)
+}
+test "native Windows host shifted plus and physical Control copy route with no focused field" {
+    let s=State{}
+    let fake=ui.FakeShell{}
+    let scene=ui.Scene.open<Msg>(256,1220.0,800.0)
+    scene.prefer(.Instant)
+    let _=scene.step_with(s,mut fake,ui.OutlineText{},draw)
+    send_wire(mut scene,mut s,mut fake,ui.engine.HostEvent{kind:ui.engine.EV_KEY,mods:0,a:27,b:0,t_ns:1})
+    send_wire(mut scene,mut s,mut fake,ui.engine.HostEvent{kind:ui.engine.EV_TEXT,mods:0,a:50,b:50,t_ns:2})
+    send_wire(mut scene,mut s,mut fake,ui.engine.HostEvent{kind:ui.engine.EV_TEXT,mods:2,a:61,b:43,t_ns:3})
+    send_wire(mut scene,mut s,mut fake,ui.engine.HostEvent{kind:ui.engine.EV_TEXT,mods:0,a:51,b:51,t_ns:4})
+    assert s.expression=="2+3"
+    send_wire(mut scene,mut s,mut fake,ui.engine.HostEvent{kind:ui.engine.EV_KEY,mods:0,a:13,b:0,t_ns:5})
+    assert s.ok && s.result=="5" && s.records.len()==1 && s.records[0].expression=="2+3"
+    send_wire(mut scene,mut s,mut fake,ui.engine.HostEvent{kind:ui.engine.EV_KEY,mods:1,a:99,b:0,t_ns:6})
+    assert s.feedback=="5"
+}
+test "native Windows host shifted plus and physical Control copy with expression field focused" {
+    let s=State{}
+    let fake=ui.FakeShell{}
+    let scene=ui.Scene.open<Msg>(256,1220.0,800.0)
+    scene.prefer(.Instant)
+    let _=scene.step_with(s,mut fake,ui.OutlineText{},draw)
+    let expr=ui.key("frame").child("root").child("workspace").child("calculator").child("display").child("expression")
+    scene.input_with(mut s,.Focus(expr),draw,keyboard_probe)
+    let _=scene.step_with(s,mut fake,ui.OutlineText{},draw)
+    send_wire(mut scene,mut s,mut fake,ui.engine.HostEvent{kind:ui.engine.EV_TEXT,mods:0,a:50,b:50,t_ns:1})
+    send_wire(mut scene,mut s,mut fake,ui.engine.HostEvent{kind:ui.engine.EV_TEXT,mods:2,a:61,b:43,t_ns:2})
+    send_wire(mut scene,mut s,mut fake,ui.engine.HostEvent{kind:ui.engine.EV_TEXT,mods:0,a:51,b:51,t_ns:3})
+    assert s.expression=="2+3"
+    send_wire(mut scene,mut s,mut fake,ui.engine.HostEvent{kind:ui.engine.EV_KEY,mods:0,a:13,b:0,t_ns:4})
+    assert s.ok && s.result=="5"
+    send_wire(mut scene,mut s,mut fake,ui.engine.HostEvent{kind:ui.engine.EV_KEY,mods:1,a:99,b:0,t_ns:5})
+    assert s.feedback=="5"
+}

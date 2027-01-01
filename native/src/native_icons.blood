@@ -1,0 +1,23 @@
+namespace native_icons
+
+/// Draw a paired original SVG icon on the native canvas. The caller owns
+/// its spring and motion preference; size is the square canvas size in points.
+pub fn draw_icon(mut c:ui.canvas.Ctx,mode:u64,progress:f32,ink:ui.Color,size:f32) {
+    if !std.f32.is_finite(size) || size <= 0.0 || mode >= 9u64 { return }
+    let scale = size/24.0
+    let stroke = ui.canvas.StrokeStyle { width:1.75*scale,ink,caps:ui.CAP_ROUND }
+    for i in 0u64..segment_count(mode) {
+        let .Some(seg) = segment(mode,i,progress) else { continue }
+        let p = seg.points
+        let a = ui.canvas.Pt.new(p[0]*scale,p[1]*scale)
+        let b = ui.canvas.Pt.new(p[6]*scale,p[7]*scale)
+        match seg.kind {
+            0u8 => { c.line(a,b,stroke) }
+            1u8 => { c.quad_bezier(a,ui.canvas.Pt.new(p[2]*scale,p[3]*scale),b,stroke) }
+            2u8 => {
+                c.cubic_bezier(a,ui.canvas.Pt.new(p[2]*scale,p[3]*scale),ui.canvas.Pt.new(p[4]*scale,p[5]*scale),b,stroke)
+            }
+            _ => {}
+        }
+    }
+}

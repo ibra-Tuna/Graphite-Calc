@@ -1,0 +1,22 @@
+namespace native_icons
+
+/// Segment control order: x0,y0,c1x,c1y,c2x,c2y,x1,y1.
+/// kind 0=straight, 1=quadratic Bézier, 2=cubic Bézier.
+@derive(Copy)
+pub struct Segment { pub kind:u8, pub points:[f32;8] }
+
+pub fn segment_count(mode:u64) -> u64 {
+    if mode >= 9u64 { return 0u64 }
+    OFFSETS[mode+1u64] - OFFSETS[mode]
+}
+
+/// Morph all endpoint and control coordinates, not a global transform.
+/// Clamp progress for spring overshoot and nonfinite input.
+pub fn segment(mode:u64, index:u64, progress:f32) -> Option<Segment> {
+    if index >= segment_count(mode) { return .None }
+    let p = PAIRS[OFFSETS[mode]+index]
+    let t = if std.f32.is_finite(progress) { std.num.clamp<f32>(progress,0.0,1.0) } else { 0.0 }
+    let points:[f32;8] = [0.0;8]
+    for i in 0u64..8u64 { points[i] = p.a[i]+(p.b[i]-p.a[i])*t }
+    .Some(Segment {kind:p.kind,points})
+}
