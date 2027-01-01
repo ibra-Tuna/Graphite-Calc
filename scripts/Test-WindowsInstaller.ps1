@@ -37,9 +37,37 @@ function Invoke-Installer([string]$Executable,[string[]]$Arguments) {
     }
     if ($process.ExitCode -ne 0) { throw "Installer returned exit code $($process.ExitCode)." }
 }
+$profileRoot = Join-Path ([IO.Path]::GetTempPath()) ("graphite-clean-profile-" + [guid]::NewGuid().ToString('N'))
+$oldLocalAppData = $env:LOCALAPPDATA
+$rulesCreated = [Collections.Generic.List[string]]::new()
+$installedExe = Join-Path $dest 'GraphiteCalc.exe'
+function Add-OfflineProgramRule([string]$Program) {
+    $ruleName = "GraphiteCalc-CI-Offline-" + [guid]::NewGuid().ToString('N')
+    New-NetFirewallRule -Name $ruleName -DisplayName $ruleName -Direction Outbound -Action Block -Enabled True -Profile Any -Program $Program | Out-Null
+    $rulesCreated.Add($ruleName)
+    $active = Get-NetFirewallRule -PolicyStore ActiveStore -Name $ruleName -ErrorAction Stop
+    $filter = $active | Get-NetFirewallApplicationFilter
+    if ($active.Enabled -ne 'True' -or $active.Direction -ne 'Outbound' -or $active.Action -ne 'Block' -or $filter.Program -ine $Program) {
+        throw 'Executable-specific offline firewall rule was not effective.'
+    }
+    Write-Host "PASS outbound firewall block: $Program ($ruleName)"
+}
 try {
+    $runtime = Join-Path ([Environment]::SystemDirectory) 'vcruntime140.dll'
+    if (!(Test-Path -LiteralPath $runtime -PathType Leaf)) { throw 'Microsoft Visual C++ x64 Redistributable prerequisite missing on test runner.' }
+    Write-Host "Microsoft Visual C++ Runtime present: $((Get-Item -LiteralPath $runtime).VersionInfo.FileVersion)"
+    # Do not alter global firewall settings. Fail closed if an active Windows firewall profile is disabled.
+    $activeConnections = @(Get-NetConnectionProfile -ErrorAction Stop)
+    if (!$activeConnections.Count) { throw 'Cannot establish active firewall profile; offline verification unavailable.' }
+    $activeProfileNames = @($activeConnections | ForEach-Object { if ($_.NetworkCategory -eq 'DomainAuthenticated') {'Domain'} else {$_.NetworkCategory.ToString()} } | Sort-Object -Unique)
+    foreach ($name in $activeProfileNames) {
+        $fw = Get-NetFirewallProfile -PolicyStore ActiveStore -Name $name -ErrorAction Stop
+        if ($fw.Enabled -ne 'True') { throw "Firewall profile $name disabled; offline verification cannot be asserted." }
+    }
+    Add-OfflineProgramRule $setup
+    Add-OfflineProgramRule $installedExe
+    New-Item -ItemType Directory -Path $profileRoot | Out-Null
     Invoke-Installer $setup @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-',"/DIR=`"$dest`"","/LOG=`"$log`"","/TASKS=desktopicon")
-    $installedExe = Join-Path $dest 'GraphiteCalc.exe'
     if (!(Test-Path -LiteralPath $installedExe -PathType Leaf)) { throw 'Installed executable not found.' }
     if ((Get-FileHash -LiteralPath $installedExe -Algorithm SHA256).Hash -ine (Get-FileHash -LiteralPath $sourceExe -Algorithm SHA256).Hash) { throw 'Installer payload differs from verified executable.' }
     if (!(Test-Path -LiteralPath (Join-Path $dest 'Graphite-Calc.ico') -PathType Leaf)) { throw 'Installed icon missing.' }
@@ -53,11 +81,17 @@ try {
     foreach ($entry in @($shortcut,$desktopShortcut)) {
         if ($shell.CreateShortcut($entry).TargetPath -ine $installedExe) { throw "Incorrect shortcut target: $entry" }
     }
-    & (Join-Path $PSScriptRoot 'Test-NativeExecutable.ps1') -Executable $installedExe
-    # The renderer smoke marker and a normal native launch are both required.
-    & (Join-Path $PSScriptRoot 'Test-NativeExecutable.ps1') -Executable $installedExe -GuiSmoke
-    # CI must exercise the actual native window/present loop; missing graphics support is a failed gate.
-    & (Join-Path $PSScriptRoot 'Test-NativeWindow.ps1') -Executable $installedExe -Screenshot (Join-Path $RepoRoot 'dist\windows\native-window.png')
+    $env:LOCALAPPDATA = $profileRoot
+    try {
+        & (Join-Path $PSScriptRoot 'Test-NativeExecutable.ps1') -Executable $installedExe
+        # The renderer smoke marker and a normal native launch are both required.
+        & (Join-Path $PSScriptRoot 'Test-NativeExecutable.ps1') -Executable $installedExe -GuiSmoke
+        & (Join-Path $PSScriptRoot 'Test-ReducedMotion.ps1') -Executable $installedExe
+        & (Join-Path $PSScriptRoot 'Test-NativeWindow.ps1') -Executable $installedExe -Screenshot (Join-Path $RepoRoot 'dist\windows\native-window.png') -ProfileRoot $profileRoot
+    } finally { $env:LOCALAPPDATA = $oldLocalAppData }
+    $nativeState = Join-Path $profileRoot 'Graphite Calc\settings.v1'
+    $stateHash = (Get-FileHash -LiteralPath $nativeState -Algorithm SHA256).Hash
+    Copy-Item -LiteralPath $nativeState -Destination (Join-Path $RepoRoot 'dist\windows\native-state-test.v1') -Force
     # Uninstaller must preserve a non-install-owned file even when it is inside the install directory.
     $sentinel = Join-Path $dest 'user-created-file.txt'
     'preserve user data' | Set-Content -LiteralPath $sentinel
@@ -72,11 +106,24 @@ try {
     if (!(Test-Path -LiteralPath $sentinel -PathType Leaf) -or (Get-Content -LiteralPath $sentinel -Raw).Trim() -ne 'preserve user data') {
         throw 'Uninstaller removed or changed a non-install-owned file.'
     }
+    if (!(Test-Path -LiteralPath $nativeState -PathType Leaf) -or (Get-FileHash -LiteralPath $nativeState -Algorithm SHA256).Hash -ine $stateHash) {
+        throw 'Uninstall removed or altered the isolated native history profile.'
+    }
     Remove-Item -LiteralPath $sentinel -Force
-    Write-Host 'PASS installer: exact native payload, per-user Apps and Features, shortcuts, installed self-test, actual frame smoke, native GUI smoke, installed licenses, uninstall, unrelated-file preservation.'
+    Write-Host 'PASS installer: exact native payload, per-user Apps and Features, shortcuts, installed self-test, actual frame smoke, interactive keyboard/copy, isolated history, reduced-motion OS query and restore, installer/app outbound blocks, installed licenses, uninstall, unrelated-file and history preservation.'
 } finally {
+    $env:LOCALAPPDATA = $oldLocalAppData
+    # Remove only the unique rules this invocation created; no global firewall changes.
+    $cleanupFailures = @()
+    foreach ($ruleName in $rulesCreated) {
+        Remove-NetFirewallRule -Name $ruleName -ErrorAction SilentlyContinue
+        if (Get-NetFirewallRule -Name $ruleName -ErrorAction SilentlyContinue) { $cleanupFailures += $ruleName }
+    }
+    # This fresh random profile is test-owned; the real user's LOCALAPPDATA was not used by the app.
+    if (Test-Path -LiteralPath $profileRoot -PathType Container) { Remove-Item -LiteralPath $profileRoot -Recurse -Force }
     # No recursive deletion of install destination: preserve any unexpected user-created data.
     if ((Test-Path -LiteralPath $dest -PathType Container) -and !(Get-ChildItem -LiteralPath $dest -Force | Select-Object -First 1)) {
         Remove-Item -LiteralPath $dest -Force
     }
+    if ($cleanupFailures.Count) { throw "Failed to remove CI-only firewall rule(s): $($cleanupFailures -join ', ')" }
 }

@@ -36,10 +36,12 @@ jobs:
         run: .\scripts\Build-Windows.ps1 -AppVersion $env:APP_VERSION
 
       - name: Compile branded installer
+        id: package
         shell: pwsh
         run: .\scripts\Package-Windows.ps1 -AppVersion $env:APP_VERSION
 
       - name: Install, exercise actual native window, self-test, and uninstall
+        id: verify
         shell: pwsh
         run: .\scripts\Test-WindowsInstaller.ps1 -AppVersion $env:APP_VERSION
 
@@ -53,6 +55,7 @@ jobs:
             dist/windows/SHA256SUMS.txt
             dist/windows/installer-test.log
             dist/windows/native-window.png
+            dist/windows/native-state-test.v1
             build/windows/native-dependencies.txt
           if-no-files-found: error
           retention-days: 14
@@ -65,6 +68,22 @@ jobs:
           path: |
             dist/windows/installer-test.log
             dist/windows/native-window.png
+            dist/windows/native-state-test.v1
             build/windows/native-dependencies.txt
           if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Upload UNVERIFIED manual-test candidate after verification failure
+        if: ${{ failure() && steps.package.outcome == 'success' && steps.verify.outcome == 'failure' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: UNVERIFIED-manual-test-candidate-${{ github.sha }}
+          path: |
+            dist/windows/*-setup.exe
+            dist/windows/*-portable.zip
+            dist/windows/SHA256SUMS.txt
+            dist/windows/installer-test.log
+            dist/windows/native-window.png
+            build/windows/native-dependencies.txt
+          if-no-files-found: error
           retention-days: 7

@@ -65,3 +65,63 @@ test "full motion theme wipe is distinct from accent radial splash" {
     assert other.rect_of(ui.key("frame").child("wipe")) is .None
     assert other.wants_frame()
 }
+
+fn no_change(mut _s:State, move _msg:Msg, move cmds:ui.Cmds<Msg>)->ui.Cmds<Msg> {move cmds}
+
+test "appearance popup anchors to desktop rail and compact toolbar triggers" {
+    let state=State{settings:true}
+    let shell=ui.FakeShell{}
+    let desktop=ui.Scene.open<Msg>(256,1220.0,800.0)
+    desktop.prefer(.Instant)
+    let _=desktop.step_with(state,mut shell,ui.OutlineText{},draw)
+    let .Some(trigger)=desktop.rect_of(ui.key("frame").child("root").child("rail").child("appearance")) else {assert false;return}
+    let .Some(panel)=desktop.rect_of(ui.key("frame").child("appearance-menu").child("position").child("row").child("panel")) else {assert false;return}
+    assert panel.x>=trigger.x+trigger.w && (panel.y+panel.h-trigger.y-trigger.h).abs()<3.0
+    assert panel.x+panel.w<=1220.0 && panel.y>=0.0
+    let compact=ui.Scene.open<Msg>(256,393.0,852.0)
+    compact.prefer(.Instant)
+    let _=compact.step_with(state,mut shell,ui.OutlineText{},draw)
+    let .Some(origin)=compact.rect_of(ui.key("frame").child("root").child("workspace").child("toolbar").child("head").child("appearance")) else {assert false;return}
+    let .Some(menu)=compact.rect_of(ui.key("frame").child("appearance-menu").child("position").child("row").child("panel")) else {assert false;return}
+    assert (menu.x+menu.w-origin.x-origin.w).abs()<3.0 && menu.y>=origin.y+origin.h-3.0
+    assert menu.x>=0.0 && menu.x+menu.w<=393.0
+}
+
+fn theme_pill(scene:ui.Scene<Msg>)->Option<ui.Rect>{
+    scene.rect_of(ui.key("frame").child("appearance-menu").child("position").child("row").child("panel").child("body").child("settings").child("themes").child("plate-rail").child("selection-pill"))
+}
+
+test "native selection pill morphs geometry in full motion and snaps reduced" {
+    let state=State{settings:true}
+    let shell=ui.FakeShell{}
+    let scene=ui.Scene.open<Msg>(256,1220.0,800.0)
+    scene.prefer(.Full)
+    let _=scene.step_with(state,mut shell,ui.OutlineText{},draw)
+    let .Some(before)=theme_pill(scene) else {assert false;return}
+    state.theme=2;scene.invalidate()
+    let _=scene.step_with(state,mut shell,ui.OutlineText{},draw)
+    assert scene.wants_frame()
+    scene.input_with(mut state,.Tick{now_ns:16000000u64},draw,no_change)
+    let _=scene.step_with(state,mut shell,ui.OutlineText{},draw)
+    let .Some(mid)=theme_pill(scene) else {assert false;return}
+    assert mid.x>before.x && mid.w>before.w
+    scene.prefer(.Instant);scene.invalidate()
+    let _=scene.step_with(state,mut shell,ui.OutlineText{},draw)
+    let .Some(after)=theme_pill(scene) else {assert false;return}
+    assert after.x>mid.x && (after.w-before.w).abs()<1.0
+}
+
+test "OS preference disables motion even when scene requests Full" {
+    let state=State{settings:true,system_reduced:true}
+    let fake=ui.FakeShell{}
+    let scene=ui.Scene.open<Msg>(256,1220.0,800.0)
+    scene.prefer(.Full)
+    let _=scene.step_with(state,mut fake,ui.OutlineText{},draw)
+    let .Some(before)=theme_pill(scene) else {assert false;return}
+    state.theme=3;state.theme_serial=1;state.accent_serial=1;scene.invalidate()
+    let _=scene.step_with(state,mut fake,ui.OutlineText{},draw)
+    let .Some(after)=theme_pill(scene) else {assert false;return}
+    assert after.x>before.x && (after.w-before.w).abs()<1.0
+    assert scene.rect_of(ui.key("frame").child("wipe")) is .None
+    assert scene.rect_of(ui.key("frame").child("splash")) is .None
+}

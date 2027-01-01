@@ -1,0 +1,67 @@
+namespace native_icons
+
+fn dist2(seg:Segment) -> f32 {
+    let dx = seg.points[6]-seg.points[0]
+    let dy = seg.points[7]-seg.points[1]
+    dx*dx+dy*dy
+}
+
+test "every mode changes local geometry rather than only a global rigid transform" {
+    for mode in 0u64..9u64 {
+        assert segment_count(mode)>0u64
+        let changed = false
+        let dist_changed = false
+        for i in 0u64..segment_count(mode) {
+            let .Some(a) = segment(mode,i,0.0) else { assert false; return }
+            let .Some(b) = segment(mode,i,1.0) else { assert false; return }
+            let .Some(m) = segment(mode,i,0.5) else { assert false; return }
+            assert a.kind == b.kind && a.kind == m.kind
+            for j in 0u64..8u64 {
+                if (a.points[j]-b.points[j]).abs()>0.01 { changed=true }
+                assert (m.points[j]-(a.points[j]+b.points[j])/2.0).abs()<0.001
+                assert m.points[j]>=0.0 && m.points[j]<=24.0
+            }
+            if (dist2(a)-dist2(b)).abs()>0.01 { dist_changed=true }
+        }
+        assert changed
+        assert dist_changed
+    }
+}
+
+test "graph Bézier endpoint and control points interpolate independently" {
+    let .Some(a) = segment(3u64,2u64,0.0) else { assert false; return }
+    let .Some(b) = segment(3u64,2u64,1.0) else { assert false; return }
+    let .Some(m) = segment(3u64,2u64,0.5) else { assert false; return }
+    assert a.kind==2u8 && b.kind==2u8 && m.kind==2u8
+    assert a.points==[3.0,15.0,7.0,15.0,7.0,6.0,11.0,6.0]
+    assert b.points==[3.0,11.0,6.0,11.0,7.0,16.0,10.0,16.0]
+    assert m.points==[3.0,13.0,6.5,13.0,7.0,11.0,10.5,11.0]
+}
+
+test "icon mode index and spring overshoots are safe" {
+    assert segment_count(9u64)==0u64
+    assert segment(9u64,0u64,0.5) is .None
+    assert segment(0u64,1000u64,0.5) is .None
+    let .Some(a) = segment(0u64,0u64,0.0) else { assert false;return }
+    let .Some(b) = segment(0u64,0u64,1.0) else { assert false;return }
+    let .Some(neg) = segment(0u64,0u64,-1.0) else { assert false;return }
+    let .Some(over) = segment(0u64,0u64,2.0) else { assert false;return }
+    let .Some(nan) = segment(0u64,0u64,0.0/0.0) else { assert false;return }
+    assert a.points==neg.points && a.points==nan.points && b.points==over.points
+}
+
+test "native line, quadratic and cubic canvas emission for all nine modes" {
+    let c = ui.canvas.Ctx.new(ui.Rect.new(0.0,0.0,24.0,24.0),0u64)
+    let ink=ui.Color.srgb(255u8,255u8,255u8,1.0)
+    for mode in 0u64..9u64 {
+        for stage in 0u64..3u64 {
+            c.begin()
+            draw_icon(mut c,mode,stage.to_f32()/2.0,ink,24.0)
+            assert c.len()>0u64
+            assert c.dropped()==0u64
+        }
+    }
+    c.begin()
+    draw_icon(mut c,9u64,0.5,ink,24.0)
+    assert c.len()==0u64
+}

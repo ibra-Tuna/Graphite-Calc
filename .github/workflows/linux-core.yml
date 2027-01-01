@@ -42,4 +42,6 @@ jobs:
           echo "BLOOD_CC=$(command -v clang)" >> "$GITHUB_ENV"
       - name: Native core and scoped storage regression tests
         shell: bash
-        run: bash scripts/Test-Core.sh
+        run: |
+          python scripts/Generate-ModeIcons.py --check
+          bash scripts/Test-Core.sh

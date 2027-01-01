@@ -12,7 +12,7 @@ A native, offline Windows scientific calculator built with [Blood](https://blood
 
 - Nine modes: Standard, Scientific, Programmer, Graphing, Equation solver, Matrices, Statistics, Unit converter and Date math.
 - Carbon dark theme, white default accent, four themes, custom accents, optional function preview, distinct theme wipe and accent splash transitions.
-- Native vector controls, keyboard input, native TeX-style mathematical notation, responsive window layout, and local history, memory and saved calculations.
+- Native vector controls, keyboard input, native TeX-style mathematical notation, true vector path morphs, anchored Appearance popup and morphing selection plates, responsive window layout, and local history, memory and saved calculations.
 - Offline computations; manual currency rates.
 
 The Graphite Calc 2.1 reference defines the design and interaction target; this port is independently tested. Precision and supported behavior can differ from the reference. Read the [engine contract](docs/ENGINE.md), [native UI](docs/UI.md), and [parity and release criteria](docs/parity.md).

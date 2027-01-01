@@ -71,12 +71,26 @@ Name: "{autodesktop}\Graphite Calc"; Filename: "{app}\GraphiteCalc.exe"; Working
 Filename: "{app}\GraphiteCalc.exe"; Description: "Launch Graphite Calc"; Flags: nowait postinstall skipifsilent
 
 [Code]
+function InitializeSetup: Boolean;
+begin
+  { x64 install mode uses the native Windows System32 directory for {sys}. }
+  Result := FileExists(ExpandConstant('{sys}\vcruntime140.dll'));
+  if not Result then begin
+    SuppressibleMsgBox(
+      'Graphite Calc requires the Microsoft Visual C++ v14 Redistributable (x64).' + #13#10 +
+      'Install the latest Microsoft-supported x64 runtime before running this setup.' + #13#10 +
+      'https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist/' + #13#10 +
+      'Setup does not download or install system runtimes automatically.',
+      mbCriticalError, MB_OK, IDOK);
+  end;
+end;
+
 procedure InitializeWizard;
 begin
   WizardForm.WelcomeLabel2.Caption :=
     'Install the native Windows edition of Graphite Calc for your account.' + #13#10 + #13#10 +
-    'The calculator works offline. Setup does not install a compiler, browser, or background service.';
+    'The calculator works offline once the Microsoft Visual C++ x64 Runtime is installed. Setup does not install a compiler, browser, or background service.';
 end;
 
-; No UninstallDelete entries: only installation-owned files and shortcuts are removed.
-; User-created history, preferences, and other data are deliberately left untouched.
+// No UninstallDelete entries: only installation-owned files and shortcuts are removed.
+// User-created history, preferences, and other data are deliberately left untouched.

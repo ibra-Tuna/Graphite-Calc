@@ -6,7 +6,7 @@
 
 - Blood **0.0.30** x86-64 Windows (experimental 0.x), the exact compiler release.
 - Clang 16+ and `lld-link.exe`, Visual Studio C++ Desktop development build tools with the Windows SDK, and PowerShell 7.
-- Inno Setup **6.7.4**. It compiles the custom wizard with the approved Layer G multiresolution icon and generated graphite-themed graphics. The installer compiler is only a development dependency; end users do not install Blood, Inno Setup, Python, a browser or Node.
+- Inno Setup **6.7.4**. It compiles the custom wizard with the approved Layer G multiresolution icon and generated graphite-themed graphics. The installer compiler is only a development dependency; end users do not install Blood, Inno Setup, Python, a browser or Node. The actual Windows candidate imports VCRUNTIME140.dll, so the latest supported Microsoft Visual C++ v14 Redistributable (x64, 2017/2019/2022-compatible runtime line) is a separate prerequisite: [official Microsoft instructions](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist/) and [x64 runtime download](https://aka.ms/vc14/vc_redist.x64.exe). Setup checks its presence and exits with clear instructions if missing; it never downloads or installs this runtime itself. Once the prerequisite is present, the calculator and installer are offline.
 - Use a native Windows x64 environment. Windows Server 2025 CI checks the PE executable, installed CLI self-test and actual native-window smoke test, but does **not** demonstrate complete desktop GUI usability on Windows 10/11.
 
 Official Blood release notes and Windows bootstrap documentation establish that Windows archives are published, but the Windows UI stack is experimental. As of this preparation, upstream reports that the compiler/CLI build passed on 22 December 2026; it has not repeated the full desktop UI suite after rewriting the store. Treat all GUI assumptions as unverified until tested on the intended Windows machine.
@@ -34,6 +34,8 @@ Install Visual Studio Build Tools (C++ desktop workload, Windows 10/11 SDK) and 
 # Copy the exact printed paths into these session variables:
 $env:BLOOD_BIN = 'C:\path\to\graphite-tools-...\blood\bin\blood.exe'
 $env:INNO_ISCC = 'C:\path\to\graphite-tools-...\inno\ISCC.exe'
+$env:INNO_SETUP_ARCHIVE = 'C:\path\to\graphite-tools-...\innosetup-6.7.4.exe'
+$env:INNO_ISCC_SHA256 = '<exact installed compiler hash printed by setup>'
 .\scripts\Build-Windows.ps1 -AppVersion 0.1.0
 .\scripts\Package-Windows.ps1 -AppVersion 0.1.0
 ```
@@ -61,7 +63,7 @@ Any additional runtime files must be explicitly listed, one package-relative reg
 
 ## CI and publishing gate
 
-The workflow `Windows native verification` runs on PRs to main, main pushes and manual dispatch. It has read-only permissions and does not create tags/releases. It validates compiler checks, tests, PE metadata, the native executable's self-test, compiler/installer checksums, installed binary parity, the Start menu and selected desktop shortcut, the per-user uninstall registration, installed executable self-test, native renderer smoke marker, actual native window frame smoke, installed third-party license integrity, followed by removal of only installer-owned files. CI installs only on a disposable runner and refuses if a prior Graphite Calc installation exists. Artifacts are labeled candidates.
+The workflow `Windows native verification` runs on PRs to main, main pushes and manual dispatch. It has read-only permissions and does not create tags/releases. It validates compiler checks, tests, PE metadata, the native executable's self-test, compiler/installer checksums, installed binary parity, the Start menu and selected desktop shortcut, the per-user uninstall registration, installed executable self-test, native renderer smoke marker, native keyboard calculation/copy from the actual window, isolated test-profile history, OS reduced-motion query with temporary session-only setting and restoration, process-specific outbound block, installed third-party license integrity, followed by removal of only installer-owned files. CI installs only on a disposable runner and refuses if a prior Graphite Calc installation exists. Artifacts are labeled candidates. If and only if compilation and packaging succeed but interactive verification fails, CI may upload an explicitly named UNVERIFIED-manual-test-candidate artifact with logs for testing on an actual Windows machine. It must not be published as a release or confused with a verified candidate.
 
 Before publishing any native release:
 
@@ -76,4 +78,4 @@ Read [Blood Windows bootstrap](https://github.com/anomalyco/blood/blob/v0.0.30/d
 
 ## Verification in this environment
 
-All seven PowerShell scripts passed syntax/AST parsing with official PowerShell 7.7.1 on Linux. The mandatory notice staging/verification helper also ran successfully on Linux with exact source notices, and failed as expected when a distributed MIT notice was modified. Workflow YAML parsed successfully; compiler and installer source digests were checked against the named official releases. Only Linux is available here, so Windows execution of the scripts, Inno compilation, native Windows compilation, GUI launch and install/uninstall require actual Windows verification. A static review does not certify a working installer. The CI workflow must be run and the logs inspected before reporting success.
+All nine PowerShell scripts passed syntax/AST parsing with official PowerShell 7.7.1 on Linux. The mandatory notice staging/verification helper also ran successfully on Linux with exact source notices, and failed as expected when a distributed MIT notice was modified. Workflow YAML parsed successfully; compiler and installer source digests were checked against the named official releases. Only Linux is available here, so Windows execution of the scripts, Inno compilation, native Windows compilation, GUI launch and install/uninstall require actual Windows verification. A static review does not certify a working installer. The CI workflow must be run and the logs inspected before reporting success. Installer/app-specific outbound firewall rules run only in disposable CI; active profiles must already be enabled. The test does not alter global firewall settings. The program-path rules are not a network-wide process-tree isolation sandbox. No real user profile is read for the app test.

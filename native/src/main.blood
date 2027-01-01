@@ -15,7 +15,7 @@ pub enum Msg {
 struct Record { expression: str, result: str, mode: u64 = 1, degrees: bool = false, saved: bool = false }
 struct State {
     mode: u64 = 1, theme: u64 = 0, accent: u32 = 0xffffff, accent_text: str = "FFFFFF",
-    animation: bool = true, theme_serial: u64 = 0, accent_serial: u64 = 0, old_bg: ui.Color = ui.Color.clear(), precision: u64 = 10, 
+    animation: bool = true, system_reduced:bool=false, theme_serial: u64 = 0, accent_serial: u64 = 0, old_bg: ui.Color = ui.Color.clear(), precision: u64 = 10, 
     settings: bool = false, history_visible: bool = true, history_overlay: bool = false, saved_only: bool=false, degrees: bool = false,
     preview: bool = false, second: bool = false, expression: str = "", result: str = "0",
     feedback:str="", ok: bool = true, ans: f64 = 0.0, memory: f64 = 0.0, evaluated: bool = false, ans_exact: str = "", memory_exact: str = "",
@@ -24,6 +24,7 @@ struct State {
 }
 @derive(Copy)
 struct Palette { bg: ui.Color, panel: ui.Color, key: ui.Color, number: ui.Color, line: ui.Color, text: ui.Color, muted: ui.Color, accent: ui.Color, on_accent: ui.Color }
+fn motion_enabled(s:State)->bool { s.animation && !s.system_reduced }
 fn rgb(n: u32) -> ui.Color { ui.Color.from_rgb(n, 1.0) }
 fn linear(channel:u32)->f64 { let v=channel.to_f64()/255.0; if v<=0.04045 { v/12.92 } else { ((v+0.055)/1.055).pow(2.4) } }
 fn palette(s: State) -> Palette {
@@ -156,11 +157,12 @@ fn parse_hex(text: str) -> Option<u32> {
     .Some(out)
 }
 fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs {std.sys.Env,std.sys.Fs,NativePlatform} {
+    s.system_reduced=NativePlatform.reduced()
     match move msg {
         .Mode(i) => { s.mode = i; s.fields = initial_fields(i); s.settings = false; s.result = "0"; s.ok = true; s.expression = ""; s.evaluated = false; s.undo = []; s.redo = []; save_state(s) }
-        .Theme(i) => { if s.theme != i { s.old_bg = palette(s).bg; s.theme = i; if s.animation && !NativePlatform.reduced() { s.theme_serial += 1 }; save_state(s) } }
+        .Theme(i) => { if s.theme != i { s.old_bg = palette(s).bg; s.theme = i; if motion_enabled(s) { s.theme_serial += 1 }; save_state(s) } }
         .Accent(text) => s.accent_text = move text
-        .ApplyAccent => { match parse_hex(s.accent_text) { .Some(color) => { if s.accent != color { s.accent = color; if s.animation && !NativePlatform.reduced() { s.accent_serial += 1 }; save_state(s) } }, .None => { s.feedback = "Use a six-digit hexadecimal RGB color"; s.ok = false } } }
+        .ApplyAccent => { match parse_hex(s.accent_text) { .Some(color) => { if s.accent != color { s.accent = color; if motion_enabled(s) { s.accent_serial += 1 }; save_state(s) } }, .None => { s.feedback = "Use a six-digit hexadecimal RGB color"; s.ok = false } } }
         .ToggleSettings => s.settings = !s.settings
         .ToggleHistory => { s.history_visible = !s.history_visible; save_state(s) }
         .ToggleHistoryOverlay => s.history_overlay = !s.history_overlay
@@ -217,8 +219,14 @@ fn sidebar(mut v: ui.View<Msg>, s: State, p: Palette) {
         section(mut v, "calc", "CALCULATOR", p)
         for i in 0..9u64 {
             if i == 4 { v.space(); section(mut v, "tools", "TOOLS", p) }
-            v.button_box("mode$i", MODES[i], .Fill, .Fixed(40.0), key_style(mut v, p, s.mode == i && !s.settings, false, 13.0), .Mode(i))
-            v.describe_radio(s.mode==i && !s.settings)
+            let target=if s.mode==i {1.0}else{0.0}
+            let icon_progress=if motion_enabled(s) {v.spring("icon$i",target,motion.REFLOW)}else{target}
+            v.row("mode$i",ui.Box{w:.Fill,h:.Fixed(40.0),gap:6.0,align:.Center}) {mut v=>
+                v.canvas("icon",ui.Size{w:24.0,h:24.0}) {mut c,_=>native_icons.draw_icon(mut c,i,icon_progress,p.text,24.0)}
+                v.decorative()
+                v.button_box("action",MODES[i],.Fill,.Fill,key_style(mut v,p,s.mode==i,false,13.0),.Mode(i)); v.describe_radio(s.mode==i)
+            }
+            v.on_click(.Mode(i))
         }
         v.spacer("flex", .Fill, .Fill)
         v.button_box("appearance", "Appearance", .Fill, .Fixed(38.0), key_style(mut v, p, s.settings, false, 13.0), .ToggleSettings)
@@ -230,18 +238,18 @@ fn toolbar(mut v: ui.View<Msg>, s: State, p: Palette, narrow: bool) {
             v.scroll("mode-scroll", ui.Box { h: .Fixed(44.0), w: .Fill }) { mut v =>
                 v.row("mode-choices", ui.Box { gap: 6.0 }) { mut v =>
                     for i in 0..9u64 { fixed_btn(mut v, "mode$i", MODES[i], p, s.mode == i, .Mode(i)) }
-                    fixed_btn(mut v, "appearance", "Appearance", p, s.settings, .ToggleSettings)
-                }
+                                    }
             }
         }
         v.row("head", ui.Box { gap: 8.0, align: .Center }) { mut v =>
-            v.text("title", if s.settings { "Appearance" } else { MODES[s.mode] }, title_style(mut v, p, 21.0))
+            v.text("title",MODES[s.mode],title_style(mut v,p,21.0))
             v.describe_heading()
             v.spacer("fill", .Fill, .Hug)
             if s.mode == 1 || s.mode == 3 {
                 fixed_btn(mut v, "angle", if s.degrees { "DEG" } else { "RAD" }, p, false, .Degree)
             }
             if v.width() > 970.0 { fixed_btn(mut v, "history", if s.history_visible { "Hide history" } else { "Show history" }, p, false, .ToggleHistory) } else { fixed_btn(mut v,"history",if s.history_overlay { "Back" } else { "History" },p,false,.ToggleHistoryOverlay) }
+            if narrow {fixed_btn(mut v,"appearance","Style",p,s.settings,.ToggleSettings); v.describe_label("Appearance") }
         }
     }
 }
@@ -416,12 +424,10 @@ fn history(mut v: ui.View<Msg>, s: State, p: Palette, wide:bool) {
         }
     }
 }
-fn settings(mut v: ui.View<Msg>, s: State, p: Palette) {
+fn settings(mut v: ui.View<Msg>, s: State, p: Palette, width:f32) {
     v.col("settings",ui.Box { gap: 14.0,w: .Fill }) { mut v =>
         section(mut v,"theme-title","THEME",p)
-        v.row("themes",ui.Box { gap: 7.0 }) { mut v =>
-            for i in 0..4u64 { v.button_box("theme$i",THEMES[i],.Fill,.Fixed(42.0),key_style(mut v,p,s.theme == i,false,13.0),.Theme(i)); v.describe_radio(s.theme==i) }
-        }
+        segmented(mut v,"themes",THEMES,s.theme,p,width,motion_enabled(s),|i|.Theme(i))
         section(mut v,"accent-title","CUSTOM ACCENT  ·  HEX RGB",p)
         v.row("accent",ui.Box { gap: 8.0, align: .Center }) { mut v =>
             v.field("hex","Six hexadecimal RGB digits",s.accent_text,ui.FieldSpec { style: input_style(mut v,p,16.0),h: .Fixed(42.0) },|move t| .Accent(move t))
@@ -431,9 +437,8 @@ fn settings(mut v: ui.View<Msg>, s: State, p: Palette) {
             section(mut v,"label","Function preview",p); v.spacer("sp",.Fill,.Hug); fixed_btn(mut v,"switch",if s.preview { "On" } else { "Off" },p,s.preview,.Preview)
         }
         section(mut v,"precision-label","DISPLAY PRECISION",p)
-        v.row("precisions",ui.Box { gap: 7.0 }) { mut v =>
-            for digits in [8u64,10u64,12u64,15u64] { fixed_btn(mut v,"precision$digits","$digits",p,s.precision == digits,.Precision(digits)) }
-        }
+        let digits=[8u64,10u64,12u64,15u64]; let index=if s.precision==8{0u64}else if s.precision==10{1u64}else if s.precision==12{2u64}else{3u64}
+        segmented(mut v,"precisions",["8","10","12","15"],index,p,width,motion_enabled(s),|i| .Precision(digits[i]))
         v.row("animations",ui.Box { gap: 8.0, align: .Center }) { mut v =>
             section(mut v,"label","Animations",p); v.spacer("sp",.Fill,.Hug); fixed_btn(mut v,"switch",if s.animation { "On" } else { "Off" },p,s.animation,.AnimationToggle)
         }
@@ -450,8 +455,9 @@ fn draw(s: State, mut v: ui.View<Msg>) {
     let kh = if h > 720.0 { 58.0 } else if h > 580.0 { 44.0 } else { 36.0 }
     let root = v.style(ui.Style { bg: .Some(p.bg), color: .Some(p.text) })
     v.stack("frame", ui.Box { w: .Fill, h: .Fill, style: root }) { mut v =>
-    let wipe_progress = v.spring("theme-wipe", s.theme_serial.to_f32(), motion.REFLOW)
-    let splash_progress = v.spring("accent-splash", s.accent_serial.to_f32(), motion.REFLOW)
+    let wipe_progress = if motion_enabled(s) {v.spring("theme-wipe",s.theme_serial.to_f32(),motion.REFLOW)}else{s.theme_serial.to_f32()}
+    let splash_progress = if motion_enabled(s) {v.spring("accent-splash",s.accent_serial.to_f32(),motion.REFLOW)}else{s.accent_serial.to_f32()}
+    let menu_progress=if motion_enabled(s) {v.spring("appearance-menu-open",if s.settings {1.0}else{0.0},motion.REFLOW)}else{if s.settings{1.0}else{0.0}}
     v.row("root",ui.Box { w: .Fill,h: .Fill,style: root }) { mut v =>
         for i in 0..9u64 { v.key(ui.KeyIn.Char { ch: (49u64+i).to_u32() },ui.Mods { opt: true },.Mode(i)) }
         v.key(.Escape,ui.Mods {},.Key("AC"))
@@ -469,7 +475,6 @@ fn draw(s: State, mut v: ui.View<Msg>) {
             toolbar(mut v,s,p,narrow)
             if s.feedback.len()>0 {section(mut v,"feedback",s.feedback,p)}
             if s.history_overlay && !side { history(mut v,s,p,false) }
-            else if s.settings { settings(mut v,s,p) }
             else if s.mode <= 1 { if h < 640.0 { v.scroll("calc-scroll",ui.Box {w:.Fill,h:.Fill}){mut v => calculator(mut v,s,p,kh)} } else {calculator(mut v,s,p,kh)} }
             else { v.scroll("tool-scroll",ui.Box { w: .Fill,h: .Fill }) { mut v =>
                 if s.mode == 3 { graph_view(mut v,s,p,if content > 120.0 { content } else { 120.0 }) } else { tools_view(mut v,s,p) }
@@ -477,7 +482,8 @@ fn draw(s: State, mut v: ui.View<Msg>) {
         }
         if side { history(mut v,s,p,true) }
     }
-    if s.animation {
+    if s.settings {appearance_menu(mut v,s,p,w,h,narrow,menu_progress)}
+    if motion_enabled(s) {
         let remains = s.theme_serial.to_f32() - wipe_progress
         if remains > 0.001 {
             let cover = if remains > 1.0 { 1.0 } else { remains }
@@ -545,9 +551,16 @@ pub fn main() -> u8 {
             if ok { let _ = try std.sys.Stdio.write_out("GRAPHITE_GUI_SMOKE_OK\n"); return 0u8 }
             std.sys.Stdio.eprintln("Graphite Calc native window/render smoke failed"); return 2u8
         }
+        if arg == "--motion-status" {
+            let reduced=provide {NativePlatform} {NativePlatform.reduced()}
+            let _=try std.sys.Stdio.write_out(if reduced {"GRAPHITE_MOTION=instant\n"}else{"GRAPHITE_MOTION=full\n"})
+            return 0u8
+        }
         if arg == "--version" { let _ = try std.sys.Stdio.write_out("Graphite Calc native 0.1.0\n"); return 0u8 }
-        if arg == "--help" { let _ = try std.sys.Stdio.write_out("Graphite Calc [--self-test | --gui-smoke-test | --version | --help]\n"); return 0u8 }
+        if arg == "--help" { let _ = try std.sys.Stdio.write_out("Graphite Calc [--self-test | --gui-smoke-test | --motion-status | --version | --help]\n"); return 0u8 }
         if arg.len() > 0 { std.sys.Stdio.eprintln("Unknown argument"); return 2u8 }
     }
-    provide { ui.WindowHost, std.sys.SystemEnv, std.sys.SystemFs, NativePlatform } { ui.app.run("Graphite Calc", 1220.0, 800.0, load_state(), draw, |mut s, move msg, mut cmds| { on(mut s, move msg, mut cmds) }) }
+    provide { ui.WindowHost, std.sys.SystemEnv, std.sys.SystemFs, NativePlatform } { ui.app.run("Graphite Calc", 1220.0, 800.0, initial_app_state(), draw, |mut s, move msg, mut cmds| { on(mut s, move msg, mut cmds) }) }
 }
+
+fn initial_app_state()->State needs {std.sys.Env,std.sys.Fs,NativePlatform} {let s=load_state(); s.system_reduced=NativePlatform.reduced(); move s}
