@@ -1,0 +1,54 @@
+namespace math_display
+
+test "restricted infix conversion preserves mathematical grouping" {
+    let .Some(a) = safe_tex("2^3^2") else { assert false; return }
+    assert a == "{2}^{{3}^{2}}"
+    let .Some(b) = safe_tex("1/2/3") else { assert false; return }
+    assert b == "\\frac{\\frac{1}{2}}{3}"
+    let .Some(c) = safe_tex("sqrt(1/2+x²)") else { assert false; return }
+    assert c == "\\sqrt{\\frac{1}{2}+{x}^{2}}"
+    let .Some(d) = safe_tex("2sin(pi/4)") else { assert false; return }
+    assert d == "2\\cdot \\sin\\left(\\frac{\\pi{}}{4}\\right)"
+    let .Some(e) = safe_tex("1.25e-7") else { assert false; return }
+    assert e == "{1.25\\times 10^{-7}}"
+}
+
+test "unknown or incomplete expressions fall back without interpreting raw TeX" {
+    assert safe_tex("2+") is .None
+    assert safe_tex("sqrt(2") is .None
+    assert safe_tex("\\newcommand{\\x}{a}") is .None
+    assert safe_tex("foo(2)") is .None
+    assert safe_tex("1..2") is .None
+    assert safe_tex("2e+") is .None
+}
+
+test "native math layout returns positioned glyphs and fraction rules" {
+    let .Some(box) = layout("sqrt(1/2)+3^2", 24.0) else { assert false; return }
+    assert box.width > 0.0 && box.height > 0.0
+    let rules = 0u64
+    let glyphs = 0u64
+    for item in box.items {
+        match item {
+            .Rule {..} => { rules += 1u64 }
+            .Glyph {..} => { glyphs += 1u64 }
+            _ => {}
+        }
+    }
+    assert rules >= 1u64 && glyphs >= 4u64
+    assert layout("2+", 24.0) is .None
+    assert layout("2", 0.0) is .None
+}
+
+@derive(Copy, Eq) enum Msg { Noop }
+
+/// Concrete instantiation is checked with the generic rendering helper.
+fn check_draw(mut v: ui.View<Msg>) {
+    draw_expression(mut v, "sqrt(1/2)+3^2", ui.Color.srgb(255u8,255u8,255u8,1.0), 480.0, 24.0)
+}
+
+test "render helper emits native glyph and rule paint marks" {
+    let v = ui.View.new<Msg>(64u64, 480.0, 180.0)
+    check_draw(mut v)
+    assert v.decl.paint_texts.len() >= 4u64
+    assert v.decl.paints.len() >= 1u64
+}

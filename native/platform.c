@@ -1,0 +1,35 @@
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#include <limits.h>
+bool graphite_reduce_motion(void) {
+    BOOL enabled = TRUE;
+    return SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &enabled, 0) && !enabled;
+}
+bool graphite_copy_text(const uint8_t *bytes, size_t length) {
+    if (!bytes || length == 0 || length > (size_t)INT_MAX) return false;
+    int count = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, (const char *)bytes, (int)length, NULL, 0);
+    if (count <= 0 || count == INT_MAX) return false;
+    HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, ((size_t)count + 1) * sizeof(wchar_t));
+    if (!mem) return false;
+    wchar_t *dst = GlobalLock(mem);
+    if (!dst) { GlobalFree(mem); return false; }
+    int converted = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, (const char *)bytes, (int)length, dst, count);
+    if (converted == count) dst[count] = L'\0';
+    GlobalUnlock(mem);
+    HWND owner = GetActiveWindow();
+    if (converted != count || !owner || !OpenClipboard(owner)) { GlobalFree(mem); return false; }
+    bool ok = EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, mem) != NULL;
+    CloseClipboard();
+    if (!ok) GlobalFree(mem);
+    return ok;
+}
+#else
+bool graphite_reduce_motion(void) { return false; }
+bool graphite_copy_text(const uint8_t *bytes, size_t length) { (void)bytes; (void)length; return false; }
+#endif

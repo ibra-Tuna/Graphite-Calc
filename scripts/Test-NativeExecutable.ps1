@@ -1,12 +1,12 @@
 #Requires -Version 7.0
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$Executable)
+param([Parameter(Mandatory)][string]$Executable, [switch]$GuiSmoke)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if (-not $IsWindows) { throw 'The native executable must be tested on Windows.' }
 $Executable = (Resolve-Path -LiteralPath $Executable).Path
-$testArg = '--self-test'
-$marker = 'GRAPHITE_SELF_TEST_OK'
+$testArg = if ($GuiSmoke) { '--gui-smoke-test' } else { '--self-test' }
+$marker = if ($GuiSmoke) { 'GRAPHITE_GUI_SMOKE_OK' } else { 'GRAPHITE_SELF_TEST_OK' }
 $runId = [guid]::NewGuid().ToString('N')
 $stdout = Join-Path ([IO.Path]::GetTempPath()) "graphite-$runId.stdout"
 $stderr = Join-Path ([IO.Path]::GetTempPath()) "graphite-$runId.stderr"

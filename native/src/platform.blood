@@ -1,0 +1,7 @@
+namespace graphite_calc
+// Only the two OS integrations absent from Blood 0.0.30's app-level facade:
+// read the Windows system animation preference and write an explicitly copied result.
+extern service NativePlatform {
+    fn reduced() -> bool = "graphite_reduce_motion"
+    fn copy_text(bytes: [u8]) -> bool = "graphite_copy_text"
+}

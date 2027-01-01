@@ -66,6 +66,18 @@ try {
     if (!(Test-Path -LiteralPath $lock -PathType Leaf)) {
         throw 'Commit the reviewed package.lock generated with Blood 0.0.30 before CI.'
     }
+    # The current third-party notice review covers only dependencies from this Blood release.
+    # If a dependency is moved or added from an external source, update the review and notices first.
+    $lockText = Get-Content -LiteralPath $lock -Raw
+    $urls = [regex]::Matches($lockText, '(?m)^\s*url:\s*"([^"]+)"')
+    $commits = [regex]::Matches($lockText, '(?m)^\s*commit:\s*"([^"]+)"')
+    if (!$urls.Count -or $urls.Count -ne $commits.Count) { throw 'Unexpected dependency lock structure: review license obligations.' }
+    foreach ($entry in $urls) {
+        if ($entry.Groups[1].Value -cne 'https://github.com/anomalyco/blood.git') { throw 'External dependency requires a third-party notices review.' }
+    }
+    foreach ($entry in $commits) {
+        if ($entry.Groups[1].Value -cne 'c28f09053cb2fdabfd3bd6ee6aa8222ad3614309') { throw 'Dependency commit changed; review notices and update the lock gate.' }
+    }
     $lockHash = (Get-FileHash -LiteralPath $lock -Algorithm SHA256).Hash
     & $BloodBin pkg fetch
     if ($LASTEXITCODE -ne 0) { throw 'Pinned dependency fetch failed.' }
@@ -93,5 +105,21 @@ try {
 $info = (Get-Item -LiteralPath $exe).VersionInfo
 if ($info.ProductName -ne 'Graphite Calc') { throw 'Graphite Calc product metadata missing. Set package.blood windows.product.' }
 if ($info.ProductVersion -notmatch ('^' + [regex]::Escape($AppVersion) + '(?:\.0)?$')) { throw "Executable version '$($info.ProductVersion)' does not match $AppVersion." }
+# Record the actual imported DLLs before testing, including any Microsoft runtime dependency
+# that could be hidden by the Visual Studio runner's installed redistributables.
+$dumpbin = (Get-Command dumpbin.exe -ErrorAction Stop).Source
+$dependencyLog = Join-Path $output 'native-dependencies.txt'
+$deps = & $dumpbin /DEPENDENTS $exe 2>&1
+$dumpExit = $LASTEXITCODE
+$deps | Set-Content -LiteralPath $dependencyLog -Encoding utf8
+$deps | ForEach-Object { Write-Host $_ }
+if ($dumpExit -ne 0) { throw 'Native PE dependency audit failed.' }
+$depText = $deps | Out-String
+if ($depText -match '(?im)\b(?:vcruntime\d+d|msvcp\d+d|msvcr\d+d|ucrtbased|concrt\d+d|vcomp\d+d)\.dll\b') {
+    throw 'Release build links a non-redistributable debug runtime DLL.'
+}
+if ($depText -match '(?im)\b(?:vcruntime|msvcp|msvcr|concrt|vcomp)\d+[\w]*\.dll\b') {
+    Write-Warning 'Microsoft Visual C++ runtime imported. A separate compatible redistributable may be needed; manual clean-machine acceptance and redistribution entitlement review are mandatory before publishing.'
+}
 & (Join-Path $PSScriptRoot 'Test-NativeExecutable.ps1') -Executable $exe
 Write-Host "Native build verified: $exe"

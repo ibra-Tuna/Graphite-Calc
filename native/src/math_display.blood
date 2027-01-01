@@ -1,0 +1,231 @@
+namespace math_display
+
+/// Converts only the calculator's infix input language to a restricted TeX subset.
+/// No user-provided backslash commands or macros are interpreted.
+pub struct ConversionError {}
+struct Parser { text: str, pos: u64 = 0u64 }
+
+fn digit(b: u8) -> bool { b >= 48u8 && b <= 57u8 }
+fn letter(b: u8) -> bool { (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) }
+fn peek(mut p: Parser) -> u8 {
+    while p.pos < p.text.len() && (p.text.byte(p.pos) == 32u8 || p.text.byte(p.pos) == 9u8) { p.pos += 1u64 }
+    if p.pos < p.text.len() { p.text.byte(p.pos) } else { 0u8 }
+}
+fn accept(mut p: Parser, b: u8) -> bool {
+    if peek(mut p) != b { return false }
+    p.pos += 1u64
+    true
+}
+
+fn number(mut p: Parser) -> str fails { ConversionError } {
+    let start = p.pos
+    let count = 0u64
+    while p.pos < p.text.len() && digit(p.text.byte(p.pos)) { p.pos += 1u64; count += 1u64 }
+    if p.pos < p.text.len() && p.text.byte(p.pos) == 46u8 {
+        p.pos += 1u64
+        while p.pos < p.text.len() && digit(p.text.byte(p.pos)) { p.pos += 1u64; count += 1u64 }
+    }
+    if count == 0u64 { fail ConversionError {} }
+    let base = p.text[start..p.pos].clone()
+    if p.pos < p.text.len() && (p.text.byte(p.pos) == 101u8 || p.text.byte(p.pos) == 69u8) {
+        let stop = p.pos
+        p.pos += 1u64
+        let exp_start = p.pos
+        if p.pos < p.text.len() && (p.text.byte(p.pos) == 43u8 || p.text.byte(p.pos) == 45u8) { p.pos += 1u64 }
+        let n = p.pos
+        while p.pos < p.text.len() && digit(p.text.byte(p.pos)) { p.pos += 1u64 }
+        if p.pos == n { p.pos = stop; return base }
+        let exponent = p.text[exp_start..p.pos]
+        return "{$base\\times 10^{$exponent}}"
+    }
+    base
+}
+
+fn fn_tex(name: str, arg: str) -> str fails { ConversionError } {
+    match name {
+        "sqrt" => "\\sqrt{$arg}"
+        "cbrt" => "\\sqrt[3]{$arg}"
+        "inv" => "\\frac{1}{$arg}"
+        "abs" => "\\left|$arg\\right|"
+        "sin" | "cos" | "tan" | "sinh" | "cosh" | "tanh" | "ln" | "log" | "exp" => "\\$name\\left($arg\\right)"
+        "asin" => "\\arcsin\\left($arg\\right)"
+        "acos" => "\\arccos\\left($arg\\right)"
+        "atan" => "\\arctan\\left($arg\\right)"
+        "asinh" | "acosh" | "atanh" | "round" | "floor" | "ceil" => "\\operatorname{$name}\\left($arg\\right)"
+        _ => { fail ConversionError {} }
+    }
+}
+
+fn primary(mut p: Parser) -> str fails { ConversionError } {
+    let c = peek(mut p)
+    if accept(mut p, 40u8) {
+        let value = sum(mut p)?
+        if !accept(mut p, 41u8) { fail ConversionError {} }
+        return "\\left($value\\right)"
+    }
+    if digit(c) || c == 46u8 { return number(mut p)? }
+    if letter(c) {
+        let start = p.pos
+        while p.pos < p.text.len() && letter(p.text.byte(p.pos)) { p.pos += 1u64 }
+        let name = std.text.ascii_lower_str(p.text[start..p.pos].clone())
+        match name {
+            "pi" => { return "\\pi{}" }
+            "tau" => { return "\\tau{}" }
+            "phi" => { return "\\varphi{}" }
+            "e" => { return "e" }
+            "x" => { return "x" }
+            "ans" => { return "\\mathrm{Ans}" }
+            _ => {}
+        }
+        if !accept(mut p, 40u8) { fail ConversionError {} }
+        let arg = sum(mut p)?
+        if !accept(mut p, 41u8) { fail ConversionError {} }
+        return fn_tex(name, arg)?
+    }
+    fail ConversionError {}
+}
+fn postfix(mut p: Parser) -> str fails { ConversionError } {
+    let x = primary(mut p)?
+    while true {
+        if accept(mut p, 33u8) { x = "$x!" }
+        else if accept(mut p, 37u8) { x = "$x\\%" }
+        else { break }
+    }
+    x
+}
+fn power(mut p: Parser) -> str fails { ConversionError } {
+    let x = postfix(mut p)?
+    if !accept(mut p, 94u8) { return x }
+    let y = unary(mut p)?
+    "{$x}^{$y}"
+}
+fn unary(mut p: Parser) -> str fails { ConversionError } {
+    if accept(mut p, 45u8) { let x = unary(mut p)?; return "-$x" }
+    if accept(mut p, 43u8) { let x = unary(mut p)?; return "+$x" }
+    power(mut p)?
+}
+fn product(mut p: Parser) -> str fails { ConversionError } {
+    let x = unary(mut p)?
+    while true {
+        if accept(mut p, 42u8) { let y = unary(mut p)?; x = "$x\\times $y" }
+        else if accept(mut p, 47u8) { let y = unary(mut p)?; x = "\\frac{$x}{$y}" }
+        else if peek(mut p) == 109u8 && p.pos + 3u64 <= p.text.len() && p.text[p.pos..p.pos+3u64] == "mod" {
+            p.pos += 3u64
+            let y = unary(mut p)?
+            x = "$x\\bmod $y"
+        } else if peek(mut p) == 40u8 || letter(peek(mut p)) {
+            let y = unary(mut p)?
+            x = "$x\\cdot $y"
+        } else { break }
+    }
+    x
+}
+fn sum(mut p: Parser) -> str fails { ConversionError } {
+    let x = product(mut p)?
+    while true {
+        if accept(mut p, 43u8) { let y = product(mut p)?; x = "$x+$y" }
+        else if accept(mut p, 45u8) { let y = product(mut p)?; x = "$x-$y" }
+        else { break }
+    }
+    x
+}
+
+/// Returns None for unsupported/incomplete input; never passes raw input to the TeX parser.
+pub fn safe_tex(expression: str) -> Option<str> {
+    if expression.len() == 0u64 || expression.len() > 320u64 { return .None }
+    let text = expression.replace("−", "-").replace("×", "*").replace("÷", "/").replace("²", "^2").replace("³", "^3").replace("π", "pi").replace("τ", "tau").replace("φ", "phi")
+    let p = Parser { text }
+    let tex = sum(mut p) catch { ConversionError {} => { return .None } }
+    if peek(mut p) != 0u8 || tex.len() > 6000u64 { return .None }
+    .Some(tex)
+}
+
+pub fn layout(expression: str, size: f32) -> Option<math.tex.MathBox> {
+    if !std.f32.is_finite(size) || size < 8.0 || size > 64.0 { return .None }
+    let .Some(tex) = safe_tex(expression) else { return .None }
+    let box = math.tex.typeset(tex, math.tex.LayoutOptions.display(size), math.tex.Limits { max_input_bytes: 6000u64, max_nodes: 2048u64, max_items: 2048u64, max_depth: 96u64, max_macro_expansions: 0u64, max_macro_depth: 0u64 }) catch { _ => { return .None } }
+    if !std.f32.is_finite(box.width) || !std.f32.is_finite(box.height) || !std.f32.is_finite(box.depth) || box.width <= 0.0 || box.height < 0.0 || box.depth < 0.0 { return .None }
+    .Some(move box)
+}
+
+/// Windows's regular text face may not cover Unicode Mathematical Alphanumeric Symbols.
+/// Use regular Latin codepoints for these glyphs; operators and Greek are retained.
+fn glyph_text(cp: u32) -> str {
+    let value = cp
+    if value >= 0x1D434u32 && value <= 0x1D44Du32 { value = value - 0x1D434u32 + 65u32 }
+    else if value >= 0x1D44Eu32 && value <= 0x1D467u32 { value = value - 0x1D44Eu32 + 97u32 }
+    else if value == 0x210Eu32 { value = 104u32 }
+    let buf: [u8; 4] = [0u8; 4]
+    let n = std.bytes.encode_utf8_at(mut buf, 0u64, value) catch { std.Malformed { .. } => { return "?" } }
+    std.text.from_utf8_slice(buf[0u64..n]) catch { std.Malformed { .. } => { return "?" } }
+}
+
+/// All paint marks are made before any child node, and use .End pinning for a right-aligned formula.
+fn rect<Msg>(mut v: ui.View<Msg>, left: f32, y: f32, w: f32, h: f32, ink: ui.Color) {
+    if w <= 0.0 || h <= 0.0 { return }
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(left + w, y, w, h), fill: ink, pin_x: .End })
+}
+fn run<Msg>(mut v: ui.View<Msg>, text: str, left: f32, baseline: f32, pt: f32, ink: ui.Color) {
+    if text.len() == 0u64 || pt <= 0.0 { return }
+    let font = ui.Font.sized(pt, ui.FACE_REGULAR)
+    let w = std.num.max<f32>(v.measure_text(text, font) + 2.0, pt * 1.2)
+    let y = baseline - pt * 0.82
+    let _ = v.paint_text(text, ui.PaintText { at: ui.Rect.new(left + w, y, w, pt * 1.35), color: ink, font, pin_x: .End })
+}
+fn line<Msg>(mut v: ui.View<Msg>, x0: f32, y0: f32, x1: f32, y1: f32, thickness: f32, ink: ui.Color) {
+    let t = std.num.max<f32>(thickness, 0.6)
+    let dx = x1 - x0
+    let dy = y1 - y0
+    if dy.abs() < 0.01 {
+        rect(mut v, std.num.min<f32>(x0,x1), y0-t/2.0, dx.abs(), t, ink)
+        return
+    }
+    if dx.abs() < 0.01 {
+        rect(mut v, x0-t/2.0, std.num.min<f32>(y0,y1), t, dy.abs(), ink)
+        return
+    }
+    // Diagonal strokes are approximated by overlapping small native rects; ordinary
+    // fraction bars and radicals are horizontal rules.
+    let d = dx.hypot(dy)
+    let n = std.num.clamp<u64>((d/std.num.max<f32>(t*0.7,0.4)).ceil().to_u64(), 1u64, 128u64)
+    for i in 0u64..=n {
+        let f = i.to_f32()/n.to_f32()
+        rect(mut v, x0+dx*f-t/2.0, y0+dy*f-t/2.0, t, t, ink)
+    }
+}
+fn raw<Msg>(mut v: ui.View<Msg>, expression: str, ink: ui.Color, size: f32) {
+    let style = v.style(ui.Style { color: .Some(ink), font: ui.Font.aligned(size, ui.FACE_REGULAR, .Right) })
+    v.text_box("native-math-raw", expression, .Fill, .Hug, style)
+}
+
+/// Adds a native TeX-derived display row to the caller's UI, leaving its editable expression intact.
+/// Fallback metrics are deterministic but geometry may vary with the host's regular text face.
+pub fn draw_expression<Msg>(mut v: ui.View<Msg>, expression: str, ink: ui.Color, width: f32, size: f32) {
+    if expression.len() == 0u64 { return }
+    let .Some(box) = layout(expression, size) else { raw(mut v, expression, ink, size); return }
+    if !std.f32.is_finite(width) || width < 30.0 { raw(mut v, expression, ink, size); return }
+    let scale = std.num.min<f32>(1.0, std.num.min<f32>((width - 16.0)/box.width, 98.0/std.num.max<f32>(1.0, box.height+box.depth)))
+    if size * scale < 11.0 { raw(mut v, expression, ink, size); return }
+    let row_h = std.num.max<f32>(size*1.5, (box.height+box.depth)*scale+20.0)
+    let right_x = -8.0-box.width*scale
+    let baseline = (row_h-(box.height+box.depth)*scale)/2.0+box.height*scale
+    v.col("native-math", ui.Box { w: .Fill, h: .Fixed(row_h) }) { mut v =>
+        for item in box.items {
+            match item {
+                .Glyph { x,y,size,codepoint,.. } => {
+                    run(mut v, glyph_text(codepoint), right_x+x*scale, baseline-y*scale, size*scale, ink)
+                }
+                .Text { x,y,size,byte_off,byte_len } => {
+                    let a = byte_off.to_u64(); let b = a+byte_len.to_u64()
+                    if b <= box.text.len() { run(mut v, box.text[a..b], right_x+x*scale, baseline-y*scale, size*scale, ink) }
+                }
+                .Rule { x,y,width,height } => {
+                    rect(mut v, right_x+x*scale, baseline-(y+height)*scale, width*scale, std.num.max<f32>(height*scale,0.6), ink)
+                }
+                .Line { x0,y0,x1,y1,thickness } => {
+                    line(mut v, right_x+x0*scale, baseline-y0*scale, right_x+x1*scale, baseline-y1*scale, thickness*scale, ink)
+                }
+            }
+        }
+    }
+}

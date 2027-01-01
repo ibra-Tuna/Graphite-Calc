@@ -6,10 +6,16 @@ Package {
  toolchain: "0.0.30"
  caps: [.Stdio, .Env, .Fs]
  windows: Windows { icon: "assets/Graphite-Calc.ico", product: "Graphite Calc", description: "Native scientific calculator" }
+ ffi: .Some { value: Ffi {
+   symbols: ["graphite_reduce_motion", "graphite_copy_text"],
+   common: Link { c_sources: ["platform.c"] },
+   windows: Link { libs: ["user32"] },
+ } }
  deps: [
   Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] },
   Dep { name: "ui.app", source: .Blood, allow_ffi: true },
   Dep { name: "motion", source: .Blood },
   Dep { name: "rational", source: .Blood },
+  Dep { name: "math.tex", source: .Blood },
  ]
 }

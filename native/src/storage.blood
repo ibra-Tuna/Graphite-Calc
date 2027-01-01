@@ -172,15 +172,28 @@ pub fn decode(text: str) -> Option<Snapshot> {
 
 // On Windows use only per-user LOCALAPPDATA. Linux builds can use the usual
 // XDG state directory or HOME; absence of an absolute user directory disables persistence.
-fn directory() -> Option<str> needs { std.sys.Env } {
-    let local = std.sys.Env.var_non_empty("LOCALAPPDATA") ?? ""
-    if std.path.is_abs(local) { return .Some(std.path.join(local, "Graphite Calc")) }
-    if std.path.host_flavor() is .Windows { return .None }
-    let xdg = std.sys.Env.var_non_empty("XDG_STATE_HOME") ?? ""
-    if std.path.is_abs(xdg) { return .Some(std.path.join(xdg, "Graphite Calc")) }
-    let home = std.sys.Env.var_non_empty("HOME") ?? ""
-    if std.path.is_abs(home) { return .Some(std.path.join(home, ".local/state/Graphite Calc")) }
+fn directory_for(flavor: std.path.PathFlavor, local: str, xdg: str, home: str) -> Option<str> {
+    // POSIX convenience functions are not host-native in Blood 0.0.30.
+    // Windows requires a fully qualified path, never drive-relative or root-relative.
+    if flavor is .Windows {
+        if std.path.is_fully_qualified_win(local) {
+            return .Some(std.path.join_in(flavor, local, "Graphite Calc"))
+        }
+        return .None
+    }
+    if std.path.is_abs_in(flavor, local) { return .Some(std.path.join_in(flavor, local, "Graphite Calc")) }
+    if std.path.is_abs_in(flavor, xdg) { return .Some(std.path.join_in(flavor, xdg, "Graphite Calc")) }
+    if std.path.is_abs_in(flavor, home) { return .Some(std.path.join_in(flavor, home, ".local/state/Graphite Calc")) }
     .None
+}
+fn directory() -> Option<str> needs { std.sys.Env } {
+    directory_for(std.path.host_flavor(),
+        std.sys.Env.var_non_empty("LOCALAPPDATA") ?? "",
+        std.sys.Env.var_non_empty("XDG_STATE_HOME") ?? "",
+        std.sys.Env.var_non_empty("HOME") ?? "")
+}
+fn host_join(base: str, child: str) -> str {
+    std.path.join_in(std.path.host_flavor(), base, child)
 }
 fn plain_directory(path: str) -> bool needs { std.sys.Fs } {
     let stat = std.sys.Fs.lstat(path) ?? return false
@@ -193,7 +206,7 @@ fn state_file(path: str) -> bool needs { std.sys.Fs } {
 pub fn load() -> Option<Snapshot> needs { std.sys.Env, std.sys.Fs } {
     let .Some(dir) = directory() else { return .None }
     if !plain_directory(dir) { return .None }
-    let path = std.path.join(dir, "settings.v1")
+    let path = host_join(dir, "settings.v1")
     if !state_file(path) { return .None }
     let data = std.sys.Fs.read_text(path) catch {
         std.sys.IoError { .. } => { return .None }
@@ -205,7 +218,7 @@ pub fn save(s: Snapshot) -> bool needs { std.sys.Env, std.sys.Fs } {
     let .Some(dir) = directory() else { return false }
     std.sys.Fs.make_dir_all(dir) ?? return false
     if !plain_directory(dir) { return false }
-    let path = std.path.join(dir, "settings.v1")
+    let path = host_join(dir, "settings.v1")
     // Refuse to replace an unexpected special file or symlink. No deletion or rewrite of unrelated files.
     let stat = (try std.sys.Fs.lstat(path)).ok()
     if stat is .Some(st) {
@@ -259,9 +272,9 @@ test "atomic save load and local file isolation" {
         assert save(Snapshot { theme: 3, ans: "2" })
         let .Some(second) = load() else { assert false; return }
         assert second.theme == 3 && second.ans == "2"
-        let dir = std.path.join(root, "Graphite Calc")
-        let path = std.path.join(dir, "settings.v1")
-        let sentinel = std.path.join(dir, "user-created.txt")
+        let dir = host_join(root, "Graphite Calc")
+        let path = host_join(dir, "settings.v1")
+        let sentinel = host_join(dir, "user-created.txt")
         std.sys.Fs.write(sentinel, std.bytes.of_str("untouched"))?
         std.sys.Fs.write(path, std.bytes.of_str("GRAPHITE_STATE_V2\nprefs|unknown"))?
         assert load() is .None
@@ -295,8 +308,23 @@ test "host temp directory save reload and cleanup" {
             assert save(Snapshot { theme: 1, ans_exact: "2", memory_exact: "3/7" })
             let .Some(second) = load() else { assert false; return }
             assert second.theme == 1 && second.ans_exact == "2" && second.memory_exact == "3/7"
-            let file = std.path.join(std.path.join(root, "Graphite Calc"), "settings.v1")
+            let file = host_join(host_join(root, "Graphite Calc"), "settings.v1")
             assert std.sys.Fs.read_text(file)?.contains(VERSION)
         }
     }
+}
+
+test "native Windows and POSIX paths stay absolute and correctly joined" {
+    let .Some(win) = directory_for(.Windows, "C:\\Users\\Student\\AppData\\Local", "", "") else { assert false; return }
+    assert win == "C:\\Users\\Student\\AppData\\Local\\Graphite Calc"
+    assert std.path.join_in(.Windows, win, "settings.v1") == "C:\\Users\\Student\\AppData\\Local\\Graphite Calc\\settings.v1"
+    let .Some(forward) = directory_for(.Windows, "C:/graphite-qa", "", "") else { assert false; return }
+    assert std.path.is_fully_qualified_win(forward)
+    assert directory_for(.Windows, "C:relative", "", "C:/fallback") is .None
+    assert directory_for(.Windows, "\\relative", "", "") is .None
+    assert directory_for(.Windows, "/relative", "", "") is .None
+    assert directory_for(.Windows, "", "", "C:/fallback") is .None
+    let .Some(posix) = directory_for(.Posix, "", "/home/student/state", "/home/student") else { assert false; return }
+    assert posix == "/home/student/state/Graphite Calc"
+    assert directory_for(.Posix, "relative", "relative", "relative") is .None
 }

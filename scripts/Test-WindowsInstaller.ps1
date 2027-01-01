@@ -43,6 +43,7 @@ try {
     if (!(Test-Path -LiteralPath $installedExe -PathType Leaf)) { throw 'Installed executable not found.' }
     if ((Get-FileHash -LiteralPath $installedExe -Algorithm SHA256).Hash -ine (Get-FileHash -LiteralPath $sourceExe -Algorithm SHA256).Hash) { throw 'Installer payload differs from verified executable.' }
     if (!(Test-Path -LiteralPath (Join-Path $dest 'Graphite-Calc.ico') -PathType Leaf)) { throw 'Installed icon missing.' }
+    & (Join-Path $PSScriptRoot 'Copy-ReleaseNotices.ps1') -RepoRoot $RepoRoot -Destination $dest -VerifyOnly
     if (!(Test-Path -LiteralPath $uninstallKey)) { throw 'Per-user Apps and Features entry missing.' }
     $property = Get-ItemProperty -LiteralPath $uninstallKey
     if ($property.DisplayName -ne 'Graphite Calc' -or $property.DisplayVersion -ne $AppVersion) { throw 'Invalid uninstall metadata.' }
@@ -53,6 +54,8 @@ try {
         if ($shell.CreateShortcut($entry).TargetPath -ine $installedExe) { throw "Incorrect shortcut target: $entry" }
     }
     & (Join-Path $PSScriptRoot 'Test-NativeExecutable.ps1') -Executable $installedExe
+    # The renderer smoke marker and a normal native launch are both required.
+    & (Join-Path $PSScriptRoot 'Test-NativeExecutable.ps1') -Executable $installedExe -GuiSmoke
     # CI must exercise the actual native window/present loop; missing graphics support is a failed gate.
     & (Join-Path $PSScriptRoot 'Test-NativeWindow.ps1') -Executable $installedExe -Screenshot (Join-Path $RepoRoot 'dist\windows\native-window.png')
     # Uninstaller must preserve a non-install-owned file even when it is inside the install directory.
@@ -70,7 +73,7 @@ try {
         throw 'Uninstaller removed or changed a non-install-owned file.'
     }
     Remove-Item -LiteralPath $sentinel -Force
-    Write-Host 'PASS installer: exact native payload, per-user Apps and Features, shortcuts, installed self-test, native GUI smoke, uninstall, unrelated-file preservation.'
+    Write-Host 'PASS installer: exact native payload, per-user Apps and Features, shortcuts, installed self-test, actual frame smoke, native GUI smoke, installed licenses, uninstall, unrelated-file preservation.'
 } finally {
     # No recursive deletion of install destination: preserve any unexpected user-created data.
     if ((Test-Path -LiteralPath $dest -PathType Container) -and !(Get-ChildItem -LiteralPath $dest -Force | Select-Object -First 1)) {

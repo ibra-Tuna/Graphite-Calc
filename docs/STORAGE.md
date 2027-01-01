@@ -9,7 +9,7 @@ UI can replace by defaults. `save` returns false on any I/O, schema, or path
 guard failure. Call using `provide { std.sys.SystemEnv, std.sys.SystemFs }`;
 no extra FFI capability is needed. The app package must declare Env and Fs caps.
 
-Windows uses the absolute LOCALAPPDATA path and stores only
+Windows uses the fully qualified LOCALAPPDATA path and stores only
 `Graphite Calc/settings.v1`. Non-Windows hosts may use XDG_STATE_HOME or
 HOME/.local/state. No working-directory fallback, network calls, arbitrary file
 deletion, or external scripts are used. Reads and records are bounded, text
@@ -30,7 +30,7 @@ The UI determines how to preserve saved entries when its history cap is reached.
 Verification with pinned Blood 0.0.30 and Debian LLVM/Clang 19 on Linux:
 - `blood check --all-errors`: PASS
 - `blood lint`: 0 findings
-- `blood test --engine native`: 5/5 PASS (codec, malformed records,
+- `blood test --engine native`: 6/6 PASS (host-flavor Windows/POSIX path handling, codec, malformed records,
   exact >5000-digit ratio, in-memory isolation/unknown-version preservation,
   real temporary filesystem atomic write/reload/overwrite).
 - The real filesystem test uses a freshly allocated temporary directory with
@@ -39,3 +39,5 @@ Verification with pinned Blood 0.0.30 and Debian LLVM/Clang 19 on Linux:
 
 Windows native filesystem verification is still required in the Windows CI
 lane. Linux native test success does not establish Windows runtime success.
+
+The first Windows CI run caught POSIX-only path convenience APIs rejecting Windows drive paths. The correction uses explicit host-flavor joins and Windows fully-qualified validation. The pure Windows path regression and all Linux native tests now pass; the updated Windows CI result is pending.

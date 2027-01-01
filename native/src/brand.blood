@@ -1,0 +1,25 @@
+namespace graphite_calc
+// Exact Layer G mark from approved SVG, two polygon paths triangulated for the native canvas.
+fn draw_mark(mut c:ui.canvas.Ctx, ink:ui.Color) {
+    c.tri_solid(ui.canvas.Pt.new(7.1250,10.8750), ui.canvas.Pt.new(3.3750,10.8750), ui.canvas.Pt.new(3.3750,7.5000), ink, 0u32)
+    c.tri_solid(ui.canvas.Pt.new(3.3750,7.5000), ui.canvas.Pt.new(7.6875,3.0000), ui.canvas.Pt.new(16.5000,3.0000), ink, 0u32)
+    c.tri_solid(ui.canvas.Pt.new(16.5000,3.0000), ui.canvas.Pt.new(20.6250,7.1250), ui.canvas.Pt.new(20.6250,9.3750), ink, 0u32)
+    c.tri_solid(ui.canvas.Pt.new(16.5000,3.0000), ui.canvas.Pt.new(20.6250,9.3750), ui.canvas.Pt.new(16.7812,9.3750), ink, 0u32)
+    c.tri_solid(ui.canvas.Pt.new(16.5000,3.0000), ui.canvas.Pt.new(16.7812,9.3750), ui.canvas.Pt.new(14.7188,6.7500), ink, 0u32)
+    c.tri_solid(ui.canvas.Pt.new(16.5000,3.0000), ui.canvas.Pt.new(14.7188,6.7500), ui.canvas.Pt.new(9.2812,6.7500), ink, 0u32)
+    c.tri_solid(ui.canvas.Pt.new(3.3750,7.5000), ui.canvas.Pt.new(16.5000,3.0000), ui.canvas.Pt.new(9.2812,6.7500), ink, 0u32)
+    c.tri_solid(ui.canvas.Pt.new(3.3750,7.5000), ui.canvas.Pt.new(9.2812,6.7500), ui.canvas.Pt.new(7.1250,9.0000), ink, 0u32)
+    c.tri_solid(ui.canvas.Pt.new(3.3750,7.5000), ui.canvas.Pt.new(7.1250,9.0000), ui.canvas.Pt.new(7.1250,10.8750), ink, 0u32)
+    c.tri_solid(ui.canvas.Pt.new(3.3750,16.6875), ui.canvas.Pt.new(3.3750,12.0000), ui.canvas.Pt.new(7.1250,12.0000), ink, 0u32)
+    c.tri_solid(ui.canvas.Pt.new(3.3750,16.6875), ui.canvas.Pt.new(7.1250,12.0000), ui.canvas.Pt.new(7.1250,15.0000), ink, 0u32)
+    c.tri_solid(ui.canvas.Pt.new(3.3750,16.6875), ui.canvas.Pt.new(7.1250,15.0000), ui.canvas.Pt.new(9.2812,17.2500), ink, 0u32)
+    c.tri_solid(ui.canvas.Pt.new(16.8750,14.0625), ui.canvas.Pt.new(12.1875,14.0625), ui.canvas.Pt.new(12.1875,10.8750), ink, 0u32)
+    c.tri_solid(ui.canvas.Pt.new(16.8750,14.0625), ui.canvas.Pt.new(12.1875,10.8750), ui.canvas.Pt.new(20.6250,10.8750), ink, 0u32)
+    c.tri_solid(ui.canvas.Pt.new(16.8750,15.3750), ui.canvas.Pt.new(16.8750,14.0625), ui.canvas.Pt.new(20.6250,10.8750), ink, 0u32)
+    c.tri_solid(ui.canvas.Pt.new(16.8750,15.3750), ui.canvas.Pt.new(20.6250,10.8750), ui.canvas.Pt.new(20.6250,16.8750), ink, 0u32)
+    c.tri_solid(ui.canvas.Pt.new(15.0000,17.2500), ui.canvas.Pt.new(16.8750,15.3750), ui.canvas.Pt.new(20.6250,16.8750), ink, 0u32)
+    c.tri_solid(ui.canvas.Pt.new(15.0000,17.2500), ui.canvas.Pt.new(20.6250,16.8750), ui.canvas.Pt.new(16.5000,21.0000), ink, 0u32)
+    c.tri_solid(ui.canvas.Pt.new(9.2812,17.2500), ui.canvas.Pt.new(15.0000,17.2500), ui.canvas.Pt.new(16.5000,21.0000), ink, 0u32)
+    c.tri_solid(ui.canvas.Pt.new(3.3750,16.6875), ui.canvas.Pt.new(9.2812,17.2500), ui.canvas.Pt.new(16.5000,21.0000), ink, 0u32)
+    c.tri_solid(ui.canvas.Pt.new(16.5000,21.0000), ui.canvas.Pt.new(7.6875,21.0000), ui.canvas.Pt.new(3.3750,16.6875), ink, 0u32)
+}

@@ -23,7 +23,7 @@ Official Blood release notes and Windows bootstrap documentation establish that 
 
 The Blood and Inno archive hashes were verified against the GitHub release asset metadata. The Blood installer script was downloaded from the pinned release commit and hashed. All downloaded build inputs are checksum-gated before execution. The upstream installer is used rather than naïvely unpacking the Blood package, because it preserves verification mtimes and std-store layout.
 
-The package must commit a `native/package.lock` generated and reviewed using Blood 0.0.30. The build fetches those pinned dependencies and then uses frozen checks, engine-native tests and a Windows-target release build. A changed or missing lock fails CI.
+The package must commit a `native/package.lock` generated and reviewed using Blood 0.0.30. The build fetches those pinned dependencies and then uses frozen checks, engine-native tests and a Windows-target release build. A changed or missing lock fails CI. The build also rejects dependency URLs or commit IDs outside the reviewed Blood release; update the third-party notices and allow-list before intentionally changing dependencies.
 
 ## Local build steps (Windows x64)
 
@@ -38,7 +38,7 @@ $env:INNO_ISCC = 'C:\path\to\graphite-tools-...\inno\ISCC.exe'
 .\scripts\Package-Windows.ps1 -AppVersion 0.1.0
 ```
 
-The executable must be a PE32+ x86-64 binary whose Windows resource metadata identifies `Graphite Calc` and the supplied version. Its `--self-test` must exit zero within 60 seconds and print the marker `GRAPHITE_SELF_TEST_OK`. The installer cannot be created until this test succeeds. Before candidate acceptance the installed executable is also launched normally, without test flags. CI requires a real foreground non-cloaked native window titled Graphite Calc, captures its actual client area, verifies nonblank rendered Carbon UI pixels, preserves the screenshot and closes the window normally. Missing graphics or interactive desktop support fails CI; it never silently bypasses native UI verification. This is a smoke test rather than a complete visual acceptance test.
+The executable's imported DLLs are recorded with Microsoft's dumpbin tool; debug runtime imports fail the release build. Any native Microsoft Visual C++ runtime DLL dependency must be resolved and tested on a clean Windows desktop. An ordinary GitHub runner can hide such dependencies because it already has development tools. The executable must be a PE32+ x86-64 binary whose Windows resource metadata identifies `Graphite Calc` and the supplied version. Its `--self-test` must exit zero within 60 seconds and print the marker `GRAPHITE_SELF_TEST_OK`. The installer cannot be created until this test succeeds. Before candidate acceptance the installed executable must additionally emit GRAPHITE_GUI_SMOKE_OK from the native-rendering smoke path, then is launched normally, without test flags. CI requires a real foreground non-cloaked native window titled Graphite Calc, captures its actual client area, verifies nonblank rendered Carbon UI pixels, preserves the screenshot and closes the window normally. Missing graphics or interactive desktop support fails CI; it never silently bypasses native UI verification. This is a smoke test rather than a complete visual acceptance test.
 
 The build script copies the exact approved icon into `native/assets/Graphite-Calc.ico`, so the manifest can use the Blood Windows resource specification:
 
@@ -50,7 +50,7 @@ windows: Windows {
 }
 ```
 
-Any additional runtime files must be explicitly listed, one package-relative regular path per line, in `native/package-files.txt`. The installer stages only the native binary, icon, explicit runtime files and available third-party notices. A portable EXE is emitted only when no additional runtime files are declared. Never add broad directory globs, compiler runtimes without checking redistribution terms, source files, secrets, or user data to this manifest.
+Any additional runtime files must be explicitly listed, one package-relative regular path per line, in `native/package-files.txt`. The installer stages only the native binary, icon, explicit runtime files and mandatory verified third-party notices. Packaging fails if license text is missing or modified. A portable ZIP contains the same payload and notice files; no standalone executable is distributed without accompanying notices. Never add broad directory globs, compiler runtimes without checking redistribution terms, source files, secrets, or user data to this manifest.
 
 ## Installer behavior
 
@@ -61,7 +61,7 @@ Any additional runtime files must be explicitly listed, one package-relative reg
 
 ## CI and publishing gate
 
-The workflow `Windows native verification` runs on PRs to main, main pushes and manual dispatch. It has read-only permissions and does not create tags/releases. It validates compiler checks, tests, PE metadata, the native executable's self-test, compiler/installer checksums, installed binary parity, the Start menu and selected desktop shortcut, the per-user uninstall registration, installed executable self-test and real native-window frame smoke, followed by removal of only installer-owned files. CI installs only on a disposable runner and refuses if a prior Graphite Calc installation exists. Artifacts are labeled candidates.
+The workflow `Windows native verification` runs on PRs to main, main pushes and manual dispatch. It has read-only permissions and does not create tags/releases. It validates compiler checks, tests, PE metadata, the native executable's self-test, compiler/installer checksums, installed binary parity, the Start menu and selected desktop shortcut, the per-user uninstall registration, installed executable self-test, native renderer smoke marker, actual native window frame smoke, installed third-party license integrity, followed by removal of only installer-owned files. CI installs only on a disposable runner and refuses if a prior Graphite Calc installation exists. Artifacts are labeled candidates.
 
 Before publishing any native release:
 
@@ -76,4 +76,4 @@ Read [Blood Windows bootstrap](https://github.com/anomalyco/blood/blob/v0.0.30/d
 
 ## Verification in this environment
 
-All six PowerShell scripts passed syntax/AST parsing with official PowerShell 7.7.1 on Linux. Workflow YAML parsed successfully; compiler and installer source digests were checked against the named official releases. Only Linux is available here, so Windows execution of the scripts, Inno compilation, native Windows compilation, GUI launch and install/uninstall require actual Windows verification. A static review does not certify a working installer. The CI workflow must be run and the logs inspected before reporting success.
+All seven PowerShell scripts passed syntax/AST parsing with official PowerShell 7.7.1 on Linux. The mandatory notice staging/verification helper also ran successfully on Linux with exact source notices, and failed as expected when a distributed MIT notice was modified. Workflow YAML parsed successfully; compiler and installer source digests were checked against the named official releases. Only Linux is available here, so Windows execution of the scripts, Inno compilation, native Windows compilation, GUI launch and install/uninstall require actual Windows verification. A static review does not certify a working installer. The CI workflow must be run and the logs inspected before reporting success.

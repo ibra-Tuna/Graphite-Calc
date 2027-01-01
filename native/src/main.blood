@@ -8,30 +8,32 @@ const ALT_KEYS: [str; 36] = ["2nd","asin","acos","atan","AC","⌫", "x³","∛x"
 
 @derive(Eq, Show)
 pub enum Msg {
-    Mode(u64), Theme(u64), Accent(str), ApplyAccent, ToggleSettings, ToggleHistory, AnimationToggle, Precision(u64),
+    Mode(u64), Theme(u64), Accent(str), ApplyAccent, ToggleSettings, ToggleHistory, ToggleHistoryOverlay, AnimationToggle, Precision(u64),
     Edit(str), Key(str), Field(u64, str), Run, Degree, Preview, Save, ClearHistory,
-    Load(u64), Memory(u64), Undo, Redo, Zoom(f64), ResetGraph, Quit
+    Load(u64), Memory(u64), Undo, Redo, Zoom(f64), Pan(f64,f64), ResetGraph, Copy, Quit
 }
 struct Record { expression: str, result: str, mode: u64 = 1, degrees: bool = false, saved: bool = false }
 struct State {
     mode: u64 = 1, theme: u64 = 0, accent: u32 = 0xffffff, accent_text: str = "FFFFFF",
     animation: bool = true, theme_serial: u64 = 0, accent_serial: u64 = 0, old_bg: ui.Color = ui.Color.clear(), precision: u64 = 10, 
-    settings: bool = false, history_visible: bool = true, degrees: bool = false,
+    settings: bool = false, history_visible: bool = true, history_overlay: bool = false, degrees: bool = false,
     preview: bool = false, second: bool = false, expression: str = "", result: str = "0",
-    ok: bool = true, ans: f64 = 0.0, memory: f64 = 0.0, evaluated: bool = false, ans_exact: str = "", memory_exact: str = "",
+    feedback:str="", ok: bool = true, ans: f64 = 0.0, memory: f64 = 0.0, evaluated: bool = false, ans_exact: str = "", memory_exact: str = "",
     undo: Vec<str> = [], redo: Vec<str> = [], records: Vec<Record> = [],
-    fields: [str; 6] = ["", "", "", "", "", ""], range: f64 = 10.0,
+    fields: [str; 6] = ["", "", "", "", "", ""], range: f64 = 10.0, center_x:f64=0.0, center_y:f64=0.0,
 }
 @derive(Copy)
 struct Palette { bg: ui.Color, panel: ui.Color, key: ui.Color, number: ui.Color, line: ui.Color, text: ui.Color, muted: ui.Color, accent: ui.Color, on_accent: ui.Color }
 fn rgb(n: u32) -> ui.Color { ui.Color.from_rgb(n, 1.0) }
+fn linear(channel:u32)->f64 { let v=channel.to_f64()/255.0; if v<=0.04045 { v/12.92 } else { ((v+0.055)/1.055).pow(2.4) } }
 fn palette(s: State) -> Palette {
     let light = s.theme == 2 || s.theme == 3
     let a = s.accent
     let r = (a >> 16) & 255u32
     let g = (a >> 8) & 255u32
     let b = a & 255u32
-    let on = if r * 299 + g * 587 + b * 114 >= 150000u32 { rgb(0) } else { rgb(0xffffff) }
+    let luminance = 0.2126*linear(r)+0.7152*linear(g)+0.0722*linear(b)
+    let on = if luminance > 0.179 { rgb(0) } else { rgb(0xffffff) }
     let p = match s.theme {
         1 => (0x151515u32, 0x1c1c1cu32, 0x292929u32, 0x373737u32, 0x494949u32, 0xf4f4f4u32, 0xb2b2b2u32)
         2 => (0xf7f7f7u32, 0xffffffu32, 0xe4e4e4u32, 0xedededu32, 0xd2d2d2u32, 0x171717u32, 0x555555u32)
@@ -153,14 +155,15 @@ fn parse_hex(text: str) -> Option<u32> {
     }
     .Some(out)
 }
-fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs {std.sys.Env,std.sys.Fs} {
+fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs {std.sys.Env,std.sys.Fs,NativePlatform} {
     match move msg {
         .Mode(i) => { s.mode = i; s.fields = initial_fields(i); s.settings = false; s.result = "0"; s.ok = true; s.expression = ""; s.evaluated = false; s.undo = []; s.redo = []; save_state(s) }
-        .Theme(i) => { if s.theme != i { s.old_bg = palette(s).bg; s.theme = i; s.theme_serial += 1; save_state(s) } }
+        .Theme(i) => { if s.theme != i { s.old_bg = palette(s).bg; s.theme = i; if s.animation && !NativePlatform.reduced() { s.theme_serial += 1 }; save_state(s) } }
         .Accent(text) => s.accent_text = move text
-        .ApplyAccent => { match parse_hex(s.accent_text) { .Some(color) => { if s.accent != color { s.accent = color; s.accent_serial += 1; save_state(s) } }, .None => { s.result = "Use a six-digit hexadecimal RGB color"; s.ok = false } } }
+        .ApplyAccent => { match parse_hex(s.accent_text) { .Some(color) => { if s.accent != color { s.accent = color; if s.animation && !NativePlatform.reduced() { s.accent_serial += 1 }; save_state(s) } }, .None => { s.feedback = "Use a six-digit hexadecimal RGB color"; s.ok = false } } }
         .ToggleSettings => s.settings = !s.settings
-        .ToggleHistory => s.history_visible = !s.history_visible
+        .ToggleHistory => { s.history_visible = !s.history_visible; save_state(s) }
+        .ToggleHistoryOverlay => s.history_overlay = !s.history_overlay
         .AnimationToggle => { s.animation = !s.animation; save_state(s) }
         .Precision(digits) => { s.precision = digits; if s.evaluated { let r = engine.evaluate_with_ans("ans",s.degrees,s.ans,s.ans_exact,digits,s.mode==0); s.result = r.text.clone() }; save_state(s) }
         .Edit(text) => { if text.len() <= 320 { set_expression(mut s, text) } }
@@ -171,7 +174,7 @@ fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs {std.sys.Env,st
         .Preview => { s.preview = !s.preview; save_state(s) }
         .Save => { if s.records.len() > 0 { let i = s.records.len() - 1; s.records[i].saved = !s.records[i].saved; save_state(s) } }
         .ClearHistory => { s.records = [row.clone() for row in s.records if row.saved]; save_state(s) }
-        .Load(i) => { if i < s.records.len() { s.mode = s.records[i].mode; s.degrees = s.records[i].degrees; s.expression = s.records[i].expression.clone(); s.result = s.records[i].result.clone(); s.evaluated = false; s.ok = true } }
+        .Load(i) => { if i < s.records.len() { s.history_overlay=false; s.mode = s.records[i].mode; s.degrees = s.records[i].degrees; s.expression = s.records[i].expression.clone(); s.result = s.records[i].result.clone(); s.evaluated = false; s.ok = true } }
          .Memory(i) => {
             match i {
                 0 => { s.memory = 0.0; s.memory_exact = "" }
@@ -195,14 +198,19 @@ fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs {std.sys.Env,st
         .Undo => { if s.undo.len() > 0 { s.redo.push(s.expression.clone()); s.expression = s.undo[s.undo.len()-1].clone(); s.undo.truncate(s.undo.len()-1); s.evaluated = false } }
         .Redo => { if s.redo.len() > 0 { s.undo.push(s.expression.clone()); s.expression = s.redo[s.redo.len()-1].clone(); s.redo.truncate(s.redo.len()-1); s.evaluated = false } }
         .Zoom(factor) => { let next = s.range * factor; if next > 0.001 && next < 100000.0 { s.range = next } }
-        .ResetGraph => s.range = 10.0
+        .Pan(dx,dy) => { s.center_x += s.range*dx; s.center_y += s.range*dy }
+        .ResetGraph => { s.range = 10.0; s.center_x=0.0; s.center_y=0.0 }
+        .Copy => { s.feedback = if NativePlatform.copy_text(std.bytes.of_str(s.result).view_of()) { "Copied result" } else { "Clipboard unavailable" } }
         .Quit => cmds.quit()
     }
 }
 fn sidebar(mut v: ui.View<Msg>, s: State, p: Palette) {
     let shell = v.style(ui.Style { bg: .Some(p.panel), pad: ui.Insets.all(14.0) })
     v.col("rail", ui.Box { w: .Fixed(182.0), h: .Fill, gap: 8.0, style: shell }) { mut v =>
-        v.text("brand", "Graphite Calc", title_style(mut v, p, 19.0))
+        v.row("brand",ui.Box {gap:7.0,align:.Center}) {mut v =>
+            v.canvas("mark",ui.Size {w:24.0,h:24.0}) {mut c,_ => draw_mark(mut c,p.text)}
+            v.text("wordmark","Graphite Calc",title_style(mut v,p,17.0))
+        }
         v.space()
         section(mut v, "calc", "CALCULATOR", p)
         for i in 0..9u64 {
@@ -229,7 +237,7 @@ fn toolbar(mut v: ui.View<Msg>, s: State, p: Palette, narrow: bool) {
             if s.mode == 1 || s.mode == 3 {
                 fixed_btn(mut v, "angle", if s.degrees { "DEG" } else { "RAD" }, p, false, .Degree)
             }
-            if !narrow && v.width() > 970.0 { fixed_btn(mut v, "history", if s.history_visible { "Hide history" } else { "Show history" }, p, false, .ToggleHistory) }
+            if v.width() > 970.0 { fixed_btn(mut v, "history", if s.history_visible { "Hide history" } else { "Show history" }, p, false, .ToggleHistory) } else { fixed_btn(mut v,"history",if s.history_overlay { "Back" } else { "History" },p,false,.ToggleHistoryOverlay) }
         }
     }
 }
@@ -260,24 +268,28 @@ fn memory_bar(mut v: ui.View<Msg>, s: State, p: Palette) {
         fixed_btn(mut v, "undo", "Undo", p, false, .Undo)
         fixed_btn(mut v, "redo", "Redo", p, false, .Redo)
         fixed_btn(mut v, "save", "Save", p, false, .Save)
+        fixed_btn(mut v,"copy","Copy",p,false,.Copy)
     }
 }
 fn show_result(mut v: ui.View<Msg>, s: State, p: Palette, size: f32) {
     let style = v.style(ui.Style { color: .Some(if s.ok { p.text } else { rgb(0xef8484) }), font: ui.Font.sized(size, ui.FACE_MEDIUM), pad: ui.Insets.all(6.0) })
     v.text_box("result", s.result, .Fill, .Hug, style)
+    v.describe_live_polite()
 }
+fn width_for_math(mut v:ui.View<Msg>) -> f32 { let w=v.width(); w-(if w>=800.0 {182.0}else{0.0})-(if w>970.0 {220.0}else{0.0})-70.0 }
 fn calculator(mut v: ui.View<Msg>, s: State, p: Palette, height: f32) {
     v.col("calculator", ui.Box { gap: 12.0, w: .Fill, h: .Fill }) { mut v =>
         v.col("display", ui.Box { gap: 12.0, w: .Fill, pad: ui.Insets.all(8.0) }) { mut v =>
             section(mut v, "expression-label", "EXPRESSION", p)
             v.field("expression", "Enter a mathematical expression", s.expression, ui.FieldSpec { h: .Fixed(46.0), style: input_style(mut v, p, 21.0) }, |move t| .Edit(move t))
             v.on_key(.Enter, ui.Mods {}, .Run)
+            if s.expression.len()>0 { let mw=width_for_math(mut v); math_display.draw_expression(mut v,s.expression,p.muted,if mw>100.0 {mw}else{100.0},24.0) }
             show_result(mut v, s, p, if s.result.len() > 24 { 20.0 } else { 44.0 })
         }
         if s.preview && s.mode == 1 {
-            let width = v.width()-50.0
+            let width = width_for_math(mut v)
             if width > 120.0 && s.expression.len()>0 {
-                v.canvas("preview",ui.Size {w:width,h:84.0}) {mut c,_ => canvas_graph(mut c,s.expression,"",s.degrees,s.ans,10.0,width,84.0,p)}
+                v.canvas("preview",ui.Size {w:width,h:84.0}) {mut c,_ => canvas_graph(mut c,s.expression,"",s.degrees,s.ans,10.0,0.0,0.0,width,84.0,p)}
                 section(mut v,"preview-note","Function preview · x from −10 to 10",p)
             }
         }
@@ -319,17 +331,22 @@ fn tools_view(mut v: ui.View<Msg>, s: State, p: Palette) {
         v.button_box("compute", "Calculate", .Fill, .Fixed(44.0), key_style(mut v,p,true,false,16.0), .Run)
         section(mut v,"answer-label","RESULT",p)
         show_result(mut v,s,p,20.0)
+        fixed_btn(mut v,"copy-result","Copy result",p,false,.Copy)
     }
 }
-fn canvas_graph(mut c: ui.canvas.Ctx, expression: str, second: str, degrees: bool, ans: f64, range: f64, width: f32, height: f32, p: Palette) {
+fn canvas_graph(mut c: ui.canvas.Ctx, expression: str, second: str, degrees: bool, ans: f64, range: f64, center_x:f64, center_y:f64, width: f32, height: f32, p: Palette) {
     let grid = ui.canvas.StrokeStyle { width: 0.7, ink: p.line }
     let axis = ui.canvas.StrokeStyle { width: 1.2, ink: p.muted }
     for i in 1..10u64 {
         let x = width * i.to_f32() / 10.0
         let y = height * i.to_f32() / 10.0
-        c.line(ui.canvas.Pt.new(x,0.0),ui.canvas.Pt.new(x,height), if i == 5 { axis } else { grid })
-        c.line(ui.canvas.Pt.new(0.0,y),ui.canvas.Pt.new(width,y), if i == 5 { axis } else { grid })
+        c.line(ui.canvas.Pt.new(x,0.0),ui.canvas.Pt.new(x,height), grid)
+        c.line(ui.canvas.Pt.new(0.0,y),ui.canvas.Pt.new(width,y), grid)
     }
+    let axis_x = width/2.0 - (center_x/range).to_f32()*width/2.0
+    let axis_y = height/2.0 + (center_y/range).to_f32()*width/2.0
+    if axis_x>=0.0 && axis_x<=width {c.line(ui.canvas.Pt.new(axis_x,0.0),ui.canvas.Pt.new(axis_x,height),axis)}
+    if axis_y>=0.0 && axis_y<=height {c.line(ui.canvas.Pt.new(0.0,axis_y),ui.canvas.Pt.new(width,axis_y),axis)}
     for k in 0..2u64 {
         let expr = if k == 0 { expression.clone() } else { second.clone() }
         if expr.len() == 0 { continue }
@@ -339,9 +356,9 @@ fn canvas_graph(mut c: ui.canvas.Ctx, expression: str, second: str, degrees: boo
         let prev_x: f32 = 0.0
         for i in 0..101u64 {
             let px = width * i.to_f32() / 100.0
-            let x = (i.to_f64()/50.0 - 1.0) * range
+            let x = center_x+(i.to_f64()/50.0 - 1.0) * range
             let r = engine.graph_with_ans(expr, degrees, x, ans)
-            let y = height / 2.0 - (r.value / range).to_f32()*width/2.0
+            let y = height / 2.0 - ((r.value-center_y) / range).to_f32()*width/2.0
             if r.ok && y >= 0.0 && y <= height {
                 if prior && (y-prev_y).abs() < height*0.6 { c.line(ui.canvas.Pt.new(prev_x,prev_y), ui.canvas.Pt.new(px,y), stroke) }
                 prior = true; prev_y = y; prev_x = px
@@ -354,20 +371,23 @@ fn graph_view(mut v: ui.View<Msg>, s: State, p: Palette, width: f32) {
         field(mut v,s,p,0,"f(x)"); field(mut v,s,p,1,"g(x), optional")
         v.row("zoom", ui.Box { gap: 8.0 }) { mut v =>
             fixed_btn(mut v,"in","Zoom +",p,false,.Zoom(0.5)); fixed_btn(mut v,"out","Zoom −",p,false,.Zoom(2.0)); fixed_btn(mut v,"reset","Reset",p,false,.ResetGraph)
-            section(mut v,"range","Range: ±${s.range}",p)
+            section(mut v,"range","x: ${s.center_x-s.range} … ${s.center_x+s.range}",p)
+        }
+        v.row("pan",ui.Box {gap:6.0}) {mut v =>
+            fixed_btn(mut v,"left","Pan left",p,false,.Pan(-0.3,0.0)); fixed_btn(mut v,"right","Pan right",p,false,.Pan(0.3,0.0)); fixed_btn(mut v,"up","Pan up",p,false,.Pan(0.0,0.3)); fixed_btn(mut v,"down","Pan down",p,false,.Pan(0.0,-0.3))
         }
         let h = if width > 420.0 { 300.0 } else { 180.0 }
         let bg = v.style(ui.Style { bg: .Some(p.panel), border: .Some(p.line), border_w: 1.0, radius: 8.0, clip_children: true })
-        v.canvas_styled("plot", ui.Size { w: width, h }, bg) { mut c, _ => canvas_graph(mut c, s.fields[0], s.fields[1], s.degrees, s.ans, s.range, width, h, p) }
+        v.canvas_styled("plot", ui.Size { w: width, h }, bg) { mut c, _ => canvas_graph(mut c, s.fields[0], s.fields[1], s.degrees, s.ans, s.range, s.center_x, s.center_y, width, h, p) }
         v.describe_label("Function graph with two curves")
         field(mut v,s,p,2,"Evaluate f at x")
         fixed_btn(mut v,"point","Evaluate point",p,true,.Run)
         show_result(mut v,s,p,20.0)
     }
 }
-fn history(mut v: ui.View<Msg>, s: State, p: Palette) {
+fn history(mut v: ui.View<Msg>, s: State, p: Palette, wide:bool) {
     let side = v.style(ui.Style { bg: .Some(p.panel), pad: ui.Insets.all(12.0) })
-    v.col("history-panel", ui.Box { w: .Fixed(220.0), h: .Fill, gap: 8.0, style: side }) { mut v =>
+    v.col("history-panel", ui.Box { w: if wide { .Fixed(220.0) } else { .Fill }, h: .Fill, gap: 8.0, style: side }) { mut v =>
         v.row("heading",ui.Box { gap: 4.0, align: .Center }) { mut v =>
             v.text("title","History",title_style(mut v,p,16.0)); v.spacer("gap",.Fill,.Hug); fixed_btn(mut v,"clear","Clear",p,false,.ClearHistory)
         }
@@ -426,16 +446,24 @@ fn draw(s: State, mut v: ui.View<Msg>) {
         v.key(.Enter,ui.Mods {},.Run)
         v.key(ui.KeyIn.Char {ch:122},ui.Mods {ctrl:true},.Undo)
         v.key(ui.KeyIn.Char {ch:121},ui.Mods {ctrl:true},.Redo)
+        v.key(ui.KeyIn.Char {ch:99},ui.Mods {ctrl:true},.Copy)
+        if s.mode<=1 {
+            for code in 48u64..58u64 {v.key(ui.KeyIn.Char {ch:code.to_u32()},ui.Mods {},.Key("${code-48u64}"))}
+            v.key(.Backspace,ui.Mods {},.Key("⌫"))
+            v.key(ui.KeyIn.Char {ch:43},ui.Mods {},.Key("+")); v.key(ui.KeyIn.Char {ch:45},ui.Mods {},.Key("−")); v.key(ui.KeyIn.Char {ch:42},ui.Mods {},.Key("×")); v.key(ui.KeyIn.Char {ch:47},ui.Mods {},.Key("÷")); v.key(ui.KeyIn.Char {ch:46},ui.Mods {},.Key(".")); v.key(ui.KeyIn.Char {ch:94},ui.Mods {},.Key("xʸ")); v.key(ui.KeyIn.Char {ch:37},ui.Mods {},.Key("%"))
+        }
         if !narrow { sidebar(mut v,s,p) }
         v.col("workspace",ui.Box { w: .Fill,h: .Fill,gap: 12.0,pad: ui.Insets.all(18.0) }) { mut v =>
             toolbar(mut v,s,p,narrow)
-            if s.settings { settings(mut v,s,p) }
-            else if s.mode <= 1 { calculator(mut v,s,p,kh) }
+            if s.feedback.len()>0 {section(mut v,"feedback",s.feedback,p)}
+            if s.history_overlay && !side { history(mut v,s,p,false) }
+            else if s.settings { settings(mut v,s,p) }
+            else if s.mode <= 1 { if h < 640.0 { v.scroll("calc-scroll",ui.Box {w:.Fill,h:.Fill}){mut v => calculator(mut v,s,p,kh)} } else {calculator(mut v,s,p,kh)} }
             else { v.scroll("tool-scroll",ui.Box { w: .Fill,h: .Fill }) { mut v =>
                 if s.mode == 3 { graph_view(mut v,s,p,if content > 120.0 { content } else { 120.0 }) } else { tools_view(mut v,s,p) }
             } }
         }
-        if side { history(mut v,s,p) }
+        if side { history(mut v,s,p,true) }
     }
     if s.animation {
         let remains = s.theme_serial.to_f32() - wipe_progress
@@ -509,5 +537,5 @@ pub fn main() -> u8 {
         if arg == "--help" { let _ = try std.sys.Stdio.write_out("Graphite Calc [--self-test | --gui-smoke-test | --version | --help]\n"); return 0u8 }
         if arg.len() > 0 { std.sys.Stdio.eprintln("Unknown argument"); return 2u8 }
     }
-    provide { ui.WindowHost, std.sys.SystemEnv, std.sys.SystemFs } { ui.app.run("Graphite Calc", 1220.0, 800.0, load_state(), draw, |mut s, move msg, mut cmds| { on(mut s, move msg, mut cmds) }) }
+    provide { ui.WindowHost, std.sys.SystemEnv, std.sys.SystemFs, NativePlatform } { ui.app.run("Graphite Calc", 1220.0, 800.0, load_state(), draw, |mut s, move msg, mut cmds| { on(mut s, move msg, mut cmds) }) }
 }

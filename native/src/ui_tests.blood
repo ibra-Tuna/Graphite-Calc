@@ -40,3 +40,28 @@ test "reduced motion snaps theme wipe and accent splash" {
     assert scene.rect_of(ui.key("frame").child("wipe")) is .None
     assert scene.rect_of(ui.key("frame").child("splash")) is .None
 }
+
+test "full motion theme wipe is distinct from accent radial splash" {
+    let theme = State {settings:true}
+    let shell = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(256,1220.0,800.0)
+    scene.prefer(.Full)
+    let _ = scene.step_with(theme,mut shell,ui.OutlineText {},draw)
+    theme.theme=2; theme.theme_serial=1; theme.old_bg=ui.Color.from_rgb(0x080808,1.0)
+    scene.invalidate()
+    let _ = scene.step_with(theme,mut shell,ui.OutlineText {},draw)
+    assert scene.rect_of(ui.key("frame").child("wipe").child("cover")) is .Some
+    assert scene.rect_of(ui.key("frame").child("splash")) is .None
+    assert scene.wants_frame()
+
+    let accent = State {settings:true}
+    let other = ui.Scene.open<Msg>(256,1220.0,800.0)
+    other.prefer(.Full)
+    let _ = other.step_with(accent,mut shell,ui.OutlineText {},draw)
+    accent.accent=0x42abffu32; accent.accent_serial=1
+    other.invalidate()
+    let _ = other.step_with(accent,mut shell,ui.OutlineText {},draw)
+    assert other.rect_of(ui.key("frame").child("splash").child("round-wave")) is .Some
+    assert other.rect_of(ui.key("frame").child("wipe")) is .None
+    assert other.wants_frame()
+}

@@ -52,10 +52,8 @@ try {
             Copy-Item -LiteralPath $source -Destination $dest
         }
     }
-    foreach ($notice in @('THIRD_PARTY_NOTICES.md','NOTICE.md')) {
-        $source = Join-Path $RepoRoot $notice
-        if (Test-Path -LiteralPath $source -PathType Leaf) { Copy-Item -LiteralPath $source -Destination $payload }
-    }
+    # Required third-party licenses and notices are validated and staged without permitting omission.
+    & (Join-Path $PSScriptRoot 'Copy-ReleaseNotices.ps1') -RepoRoot $RepoRoot -Destination $payload
 
     # Generate high-resolution custom wizard art locally from the exact approved icon.
     Add-Type -AssemblyName System.Drawing
@@ -94,14 +92,11 @@ try {
     $iss = Join-Path $RepoRoot 'installer\GraphiteCalc.iss'
     & $InnoIscc "/DAppVersion=$AppVersion" "/DPayloadDir=$payload" "/DOutputDir=$dist" "/DWizardDir=$wizard" $iss
     if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $setup -PathType Leaf)) { throw 'Inno Setup compilation failed.' }
-    # Copy verified portable EXE only when it has no explicitly declared separate runtime files.
-    $portable = Join-Path $dist "Graphite-Calc-$AppVersion-windows-x64.exe"
+    # A portable distribution must include the same notices. Never publish a naked EXE.
+    $portable = Join-Path $dist "Graphite-Calc-$AppVersion-windows-x64-portable.zip"
     if (Test-Path -LiteralPath $portable) { Remove-Item -LiteralPath $portable -Force }
-    if (!(Test-Path -LiteralPath $manifest -PathType Leaf) -or !(Get-Content -LiteralPath $manifest | Where-Object { $_.Trim() -and -not $_.Trim().StartsWith('#') })) {
-        Copy-Item -LiteralPath $exe -Destination $portable
-    }
-    $files = @($setup)
-    if (Test-Path -LiteralPath $portable -PathType Leaf) { $files += $portable }
+    [IO.Compression.ZipFile]::CreateFromDirectory($payload, $portable, [IO.Compression.CompressionLevel]::Optimal, $false)
+    $files = @($setup, $portable)
     $checksums = $files | ForEach-Object { '{0}  {1}' -f ((Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash.ToLowerInvariant()), (Split-Path $_ -Leaf) }
     $checksums | Set-Content -LiteralPath (Join-Path $dist 'SHA256SUMS.txt') -Encoding ascii
     Write-Host "Built unsigned installer: $setup"
