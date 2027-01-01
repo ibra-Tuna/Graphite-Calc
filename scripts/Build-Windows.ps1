@@ -101,6 +101,12 @@ try {
     if ($pe.ReadUInt32() -ne 0x4550 -or $pe.ReadUInt16() -ne 0x8664) { throw 'Expected x86-64 PE executable.' }
     $stream.Position = $header + 24
     if ($pe.ReadUInt16() -ne 0x20b) { throw 'Expected PE32+ executable.' }
+    # IMAGE_OPTIONAL_HEADER64.Subsystem is at offset 68 in the optional header.
+    if ($stream.Length -lt ($header + 24 + 70)) { throw 'Incomplete PE optional header.' }
+    $stream.Position = $header + 24 + 68
+    $subsystem = $pe.ReadUInt16()
+    $subsystemName = switch ($subsystem) { 2 { 'Windows GUI' } 3 { 'Windows console' } default { 'Other' } }
+    Write-Host "PE subsystem: $subsystem ($subsystemName)"
 } finally { $stream.Dispose() }
 $info = (Get-Item -LiteralPath $exe).VersionInfo
 if ($info.ProductName -ne 'Graphite Calc') { throw 'Graphite Calc product metadata missing. Set package.blood windows.product.' }

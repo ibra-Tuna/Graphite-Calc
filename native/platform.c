@@ -9,7 +9,10 @@
 #include <limits.h>
 bool graphite_reduce_motion(void) {
     BOOL enabled = TRUE;
-    return SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &enabled, 0) && !enabled;
+    /* If Windows cannot report the setting, prefer instant motion rather than
+       surprising a potentially motion-sensitive user. */
+    if (!SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &enabled, 0)) return true;
+    return !enabled;
 }
 bool graphite_copy_text(const uint8_t *bytes, size_t length) {
     if (!bytes || length == 0 || length > (size_t)INT_MAX) return false;

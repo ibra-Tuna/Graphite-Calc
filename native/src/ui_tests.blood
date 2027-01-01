@@ -125,3 +125,19 @@ test "OS preference disables motion even when scene requests Full" {
     assert scene.rect_of(ui.key("frame").child("wipe")) is .None
     assert scene.rect_of(ui.key("frame").child("splash")) is .None
 }
+
+test "persisted exact Ans never becomes false zero for graphing after restart" {
+    let large=engine.evaluate("500!",false,0.0)
+    assert large.ok && !large.binary64_available && large.exact.len()>1000
+    let encoded=storage.encode(storage.Snapshot{ans:"0",ans_exact:large.exact.clone(),memory:"0",memory_exact:large.exact.clone()})
+    let .Some(decoded)=storage.decode(encoded) else {assert false;return}
+    let s=restored_state(decoded)
+    assert !s.ans.is_finite() && !s.memory.is_finite()
+    assert s.ans_exact==large.exact && s.memory_exact==large.exact
+    let g=engine.graph_with_ans("x+ans",false,1.0,s.ans)
+    assert !g.ok
+    let continuation=engine.evaluate_with_ans("ans+1",false,s.ans,s.ans_exact,10,false)
+    assert continuation.ok && continuation.exact!=s.ans_exact
+    let small=restored_state(storage.Snapshot{ans:"0",ans_exact:"1/3",memory:"0",memory_exact:"2/3"})
+    assert (small.ans-1.0/3.0).abs()<1e-12 && (small.memory-2.0/3.0).abs()<1e-12
+}

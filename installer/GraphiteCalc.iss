@@ -73,7 +73,7 @@ Filename: "{app}\GraphiteCalc.exe"; Description: "Launch Graphite Calc"; Flags: 
 [Code]
 function InitializeSetup: Boolean;
 begin
-  { x64 install mode uses the native Windows System32 directory for {sys}. }
+  // x64 install mode uses the native Windows System32 directory for the sys constant.
   Result := FileExists(ExpandConstant('{sys}\vcruntime140.dll'));
   if not Result then begin
     SuppressibleMsgBox(
