@@ -1,22 +1,32 @@
-# Native port status
+# Native verification status
 
-The source on this branch is under verification, not a finished Windows release. The project uses actual Blood source code and native UI components; no browser or WebView is part of the native implementation.
+Graphite Calc is a genuine Blood application with native Windows rendering, not an HTML calculator or WebView wrapper. The initial native edition uses Blood 0.0.30 and a locked first-party dependency graph.
 
-## Verified development results
+## Automated tests
 
-- Blood 0.0.30 and 13 pinned first-party package dependencies, including exact rational arithmetic and native TeX typesetting. Complete integrated source passed compiler checking and **46/46** native Linux tests after the final correctness and keyboard regressions.
-- Engine: **21/21** actual Linux native tests and **21/21** Blood VM tests; independent GitHub Linux CI confirmed both. Exact arithmetic, integer powers and factorials use rational arithmetic. Transcendental functions, graph sampling and specialized solvers use binary64; see [ENGINE.md](ENGINE.md) for actual limitations.
-- Storage: the initial **5/5** native Linux tests include safe temporary filesystem persistence, guarded malformed data recovery, exact Ans/memory, bounded state and atomic writes. On initial Windows CI, two storage tests detected use of POSIX-only path helpers. The implementation now uses explicit host path flavors and rejects non-fully-qualified Windows user data locations. The corrected storage module passes **6/6** native Linux tests, including the new cross-platform path regression. Windows re-verification is required. See [STORAGE.md](STORAGE.md).
-- Native math display: **4/4** actual Linux native tests passed, exercising restricted infix-to-TeX transformation, real layout, and native glyph/rule painting. Default system-font fallback metrics are not a claim of complete KaTeX visual parity. See [MATH_DISPLAY.md](MATH_DISPLAY.md).
-- Native nine-mode UI includes approved Layer G vector mark, Carbon default, theme wipe, accent radial splash, optional graph preview, graph pan/zoom and Ans, keyboard input, native history/preferences, Windows clipboard and system animation preference. The completed design snapshot also includes genuine vector-path icon morphing (77 paired segments), anchored Appearance popup geometry, morphing selection plates, and headless tests for full vs instant motion and OS override. See [UI.md](UI.md) and [ICONS.md](ICONS.md). Distinct motion and reduced-motion tests passed in the 43/43 design suite. The final 44th regression prevents an exact out-of-binary64-range Ans (such as 500!) from becoming a false zero graph approximation after loading stored state; unreadable Windows motion preference now fails safe to instant.
-- Initial Windows verification installed the checksum-pinned compiler and installer tools, passed native compiler check, and ran **28/30** native tests successfully. The two storage failures prevented the build and installer release. After the fix, the second Windows run passed all **36/36** native tests, built the real x64 PE, verified its metadata, and executed the native self-test with the success marker. Installer compilation was blocked by Inno’s executable version resource placeholder; a checksum + actual compiler engine version probe replaced that invalid assumption and passed on the third verified Windows run. The next compiler failure was a Pascal comment in the [Code] section, now corrected. The corrected design source then passed all **43/43** Windows native tests and built a real PE whose self-test succeeded. The next Inno failure was a nested-brace Pascal comment in the prerequisite preflight, now removed. The fifth Windows run passed **44/44** native tests, built the x64 PE, compiled and installed the branded unsigned installer, verified per-app outbound network blocking, mandatory notices, installed self-test, actual native GUI rendering, and Windows client-area animation enable/disable/restoration. The external foreground keyboard/clipboard test then exposed the Windows host modifier mismatch: physical Ctrl maps to Blood Cmd, and shifted printable plus retains Shift. The corrected native binding uses the actual portable primary/Shift events. Two native Scene tests replay the actual Windows wire events (Shift+plus and Ctrl→Cmd+C) with focused and unfocused expression and both passed; the result is 5 and routed Copy payload is 5. The documented GUI PE subsystem flag was added; Blood automatically supplies the CRT entrypoint. Actual redirected CLI markers and PE subsystem 2 must pass the next Windows run; uninstall and official publication remain gated. Runtime import audit identified VCRUNTIME140.dll, so clean-machine Microsoft runtime availability must be checked.
+- **46/46** full native tests passed on Linux x86-64 with Clang 19.1.7. Compiler checking passed. The native Linux design executable was built and self-tested.
+- The independent Linux CI lane passed **21/21** native core, **21/21** Blood VM core, **6/6** native persistence tests and deterministic native icon generation.
+- Exact arithmetic, integer powers and factorials use rational arithmetic; transcendental functions, graph sampling and specialized solvers use binary64. See [ENGINE.md](ENGINE.md) for numerical contracts and limitations.
+- Native TeX-style display passed actual layout/paint tests; arbitrary external TeX macros and browser KaTeX pixel parity are not claimed. See [MATH_DISPLAY.md](MATH_DISPLAY.md).
+- Native UI tests cover nine modes, Carbon/white defaults, all four themes, exact original vector icon morph geometry, distinct theme wipe and accent radial splash, anchored Appearance popup and morphing selection plate geometry, reduced motion, guarded local storage, out-of-range exact Ans recovery, and focused/unfocused actual Windows host-wire keyboard routing. See [UI.md](UI.md) and [ICONS.md](ICONS.md).
 
-## Remaining release gates
+## Actual Windows verification
 
-- Re-verify the exact final native source after UI polish and installer version-check correction.
-- Native window render, graphical usability and Windows system-motion behavior; clean desktop test on Windows 10/11 x64.
-- Branded custom installer compilation, correct install/uninstall and unrelated-user-data preservation.
-- Verify imported runtime DLLs, clean-machine execution, signing status, and release SHA-256.
-- No official installer or portable release is published until all gates pass.
+The protected PR's [Windows CI run 53174947548](https://github.com/ibra-Tuna/Graphite-Calc/actions/runs/53174947548) passed every gate on **Windows Server 2025 x64**:
 
-CI is a candidate verification mechanism, not automatic release publication.
+- **46/46** native tests; compiled native x86-64 PE32+ Windows GUI subsystem 2 (no console window) and verified product/version metadata.
+- Actual executable `--self-test`, native GUI pixel/presentation smoke, and normal native window boot and foreground rendering.
+- Real keyboard input `2+3`, Enter, native Ctrl+C; test clipboard equaled 5 and a fresh isolated user profile's history recorded `2+3=5`.
+- Windows client-area animation preference set to full and instant for testing, app reported the corresponding native motion status, and original runner preference restored.
+- Preserved all mandatory third-party notices, verified installer/executable hashes and exact installed payload.
+- Compiled the custom branded Inno Setup 6.7.4 installer; installed it per user, verified Start menu/desktop shortcuts and uninstall registration, then uninstalled normally.
+- Per-executable outbound firewall blocks applied during setup and app tests; actual app ran and shut down normally with no runtime network dependency in that test.
+- Uninstall preserved unrelated user-created file and isolated history.
+
+This test was conducted in a disposable runner, including a fresh synthetic LOCALAPPDATA profile. It was **not** an independent clean Windows 10/11 desktop OS installation. No separate Windows desktop computer was available for manual acceptance. Windows 10/11 hardware, DPI/graphics variations, upgrade/cancel/reinstall flows and runtime availability on a clean desktop remain unverified unless subsequently documented.
+
+The import audit identified `VCRUNTIME140.dll`, and the installer checks the Microsoft Visual C++ x64 runtime prerequisite rather than downloading or installing it automatically. This edition is unsigned; no signing certificate was supplied.
+
+## Publication
+
+The native release must correspond to a successful exact protected-main Windows CI commit and validated SHA-256 artifacts. [Windows packaging and release scope](WINDOWS_PACKAGING.md) specifies the tested platform and runtime limits. The project does not claim a Windows 10/11 desktop validation it has not performed.

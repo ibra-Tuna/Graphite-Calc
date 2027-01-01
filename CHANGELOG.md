@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 — unreleased
+## 0.1.0 — initial native edition
 
 First native Blood edition of Graphite Calc. It is a separate release line from the former HTML reference.
 
@@ -19,4 +19,4 @@ First native Blood edition of Graphite Calc. It is a separate release line from 
 - Windows x86-64 is the intended target; the Microsoft Visual C++ v14 x64 Redistributable is required. The installer does not download or install system runtimes automatically.
 - Binary64 graph sampling and specialized functions have finite numerical precision. Native typesetting uses restricted TeX conversion and system-font fallback metrics, not browser KaTeX or arbitrary external TeX macros.
 - No Authenticode certificate has been supplied; any published installer will state its actual signing status.
-- The release remains unreleased until the pinned Windows verification workflow passes and clean desktop acceptance is complete.
+- Actual Windows Server 2025 x64 automation verified the native application, installation, normal GUI interaction, copy/history, offline clean-profile operation, system reduced-motion setting and uninstall. Independent clean Windows 10/11 desktop OS validation is not claimed. Publication is gated on exact protected-main verification and matching artifact checksums.

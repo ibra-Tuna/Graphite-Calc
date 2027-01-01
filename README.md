@@ -6,7 +6,13 @@
 
 A native, offline Windows scientific calculator built with [Blood](https://blood-lang.org/), with a monochrome, precision-focused interface.
 
-**Status: native implementation in verification.** This is the genuine Blood implementation, not an HTML calculator or a webview wrapper. Native Windows artifacts are not published until the build, installer and actual desktop acceptance gates pass. See [native port status](docs/NATIVE_STATUS.md).
+**Native Windows x64 edition.** This is genuine Blood code, not an HTML calculator or webview wrapper. The full protected-PR Windows Server 2025 x64 CI verification passed, including actual installed GUI, keyboard/copy, offline clean-profile operation and uninstall. Independent Windows 10/11 desktop validation is not claimed. See [native verification status](docs/NATIVE_STATUS.md).
+
+<p align="center">
+  <img src="docs/screenshots/windows-server-2025-ci.png" alt="Actual native Windows CI screenshot showing Graphite Calc calculating 2 + 3 = 5" width="850">
+</p>
+
+Actual screenshot from the verified Windows Server 2025 x64 CI run, not a mockup.
 
 ## Design and intended feature set
 
@@ -42,7 +48,7 @@ The Windows workflow performs native compiler checks, tests, PE validation, actu
 
 ## Releases
 
-Only verified Windows-native executables and installers will be published under [Releases](https://github.com/ibra-Tuna/Graphite-Calc/releases). The installer will run per user, include the approved icon and shortcuts, and leave user settings intact on uninstall. There is no official release at present.
+Download verified Windows-native artifacts from [Releases](https://github.com/ibra-Tuna/Graphite-Calc/releases) when published. The per-user installer includes the approved icon and shortcuts and preserves user settings on uninstall. The Microsoft Visual C++ v14 x64 Redistributable is required; the app and installer do not fetch it automatically. See the release notes for actual tested platform, signing status and SHA-256 checksums.
 
 ## Security and contributions
 
