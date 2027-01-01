@@ -462,13 +462,22 @@ fn draw(s: State, mut v: ui.View<Msg>) {
         for i in 0..9u64 { v.key(ui.KeyIn.Char { ch: (49u64+i).to_u32() },ui.Mods { opt: true },.Mode(i)) }
         v.key(.Escape,ui.Mods {},.Key("AC"))
         v.key(.Enter,ui.Mods {},.Run)
-        v.key(ui.KeyIn.Char {ch:122},ui.Mods {ctrl:true},.Undo)
-        v.key(ui.KeyIn.Char {ch:121},ui.Mods {ctrl:true},.Redo)
-        v.key(ui.KeyIn.Char {ch:99},ui.Mods {ctrl:true},.Copy)
+        // Blood's cross-platform primary modifier is Cmd: Windows/Linux host Ctrl maps here.
+        v.key(ui.KeyIn.Char {ch:122},ui.Mods {cmd:true},.Undo)
+        v.key(ui.KeyIn.Char {ch:121},ui.Mods {cmd:true},.Redo)
+        v.key(ui.KeyIn.Char {ch:122},ui.Mods {cmd:true,shift:true},.Redo)
+        v.key(ui.KeyIn.Char {ch:99},ui.Mods {cmd:true},.Copy)
         if s.mode<=1 {
             for code in 48u64..58u64 {v.key(ui.KeyIn.Char {ch:code.to_u32()},ui.Mods {},.Key("${code-48u64}"))}
             v.key(.Backspace,ui.Mods {},.Key("⌫"))
-            v.key(ui.KeyIn.Char {ch:43},ui.Mods {},.Key("+")); v.key(ui.KeyIn.Char {ch:45},ui.Mods {},.Key("−")); v.key(ui.KeyIn.Char {ch:42},ui.Mods {},.Key("×")); v.key(ui.KeyIn.Char {ch:47},ui.Mods {},.Key("÷")); v.key(ui.KeyIn.Char {ch:46},ui.Mods {},.Key(".")); v.key(ui.KeyIn.Char {ch:94},ui.Mods {},.Key("xʸ")); v.key(ui.KeyIn.Char {ch:37},ui.Mods {},.Key("%"))
+            // Host text carries the already-shifted scalar AND the Shift modifier. Match both
+            // shifted keyboard punctuation and unshifted/numpad punctuation.
+            let symbols = [43u32,45u32,42u32,47u32,46u32,94u32,37u32,40u32,41u32,33u32,61u32]
+            let actions = ["+","−","×","÷",".","xʸ","%","(",")","x!","="]
+            for i in 0..symbols.len() {
+                v.key(ui.KeyIn.Char {ch:symbols[i]},ui.Mods {},.Key(actions[i].clone()))
+                v.key(ui.KeyIn.Char {ch:symbols[i]},ui.Mods {shift:true},.Key(actions[i].clone()))
+            }
         }
         if !narrow { sidebar(mut v,s,p) }
         v.col("workspace",ui.Box { w: .Fill,h: .Fill,gap: 12.0,pad: ui.Insets.all(18.0) }) { mut v =>

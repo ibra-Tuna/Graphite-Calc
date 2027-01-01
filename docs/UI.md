@@ -33,3 +33,9 @@ Theme and precision choice rows retain fixed label/hit-target positions while a 
 ### Persistence and motion hardening
 
 When a retained rational Ans or memory value is restored, the canonical exact value determines its binary64 representation. If the rational cannot be represented (for example 500!), native approximation is marked unavailable rather than interpreting a stored fallback zero as the true value. Scalar exact continuation remains valid; graphing an out-of-range Ans reports an error. Regression-tested through the native storage codec and graph evaluation. If the Windows animation-preference query fails, motion now fails safe to instant rather than assuming full-motion consent.
+
+### Windows keyboard and GUI executable hardening
+
+Blood 0.0.30 maps the physical Windows/Linux Ctrl key to its portable `Cmd` modifier and maps the physical Windows/Super key to `Ctrl`. The application binds Copy, Undo and Redo to the portable primary modifier (including Shift+Z for redo), not the OS key. Shifted punctuation is delivered as the already-shifted scalar plus Shift, so both shifted and unshifted operator bindings are present. Two native regression tests replay actual Windows host wire key/text codes through a real Blood Scene with the expression focused and unfocused; both must evaluate 2+3 and route result Copy as 5. The OS clipboard integration verifies the owning window is part of this application and briefly retries if another process is momentarily reading the clipboard. Actual Windows clipboard behavior remains an installed-application CI gate.
+
+The Windows package uses Blood's documented `-Wl,/SUBSYSTEM:WINDOWS` flag, letting the pinned compiler inject its correct `mainCRTStartup` entry automatically. The Windows release gates validate a GUI PE and explicitly redirected command-line smoke output. No Linux subsystem or calculation behavior changes.

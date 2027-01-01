@@ -107,6 +107,7 @@ try {
     $subsystem = $pe.ReadUInt16()
     $subsystemName = switch ($subsystem) { 2 { 'Windows GUI' } 3 { 'Windows console' } default { 'Other' } }
     Write-Host "PE subsystem: $subsystem ($subsystemName)"
+    if ($subsystem -ne 2) { throw 'Expected Windows GUI subsystem (no console window).' }
 } finally { $stream.Dispose() }
 $info = (Get-Item -LiteralPath $exe).VersionInfo
 if ($info.ProductName -ne 'Graphite Calc') { throw 'Graphite Calc product metadata missing. Set package.blood windows.product.' }

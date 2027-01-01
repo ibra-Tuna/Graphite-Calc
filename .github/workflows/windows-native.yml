@@ -54,8 +54,8 @@ jobs:
             dist/windows/*.zip
             dist/windows/SHA256SUMS.txt
             dist/windows/installer-test.log
-            dist/windows/native-window.png
-            dist/windows/native-state-test.v1
+            dist/windows/native-window*.png
+            dist/windows/native-state-*.v1
             build/windows/native-dependencies.txt
           if-no-files-found: error
           retention-days: 14
@@ -67,8 +67,8 @@ jobs:
           name: graphite-calc-installer-failure-${{ github.sha }}
           path: |
             dist/windows/installer-test.log
-            dist/windows/native-window.png
-            dist/windows/native-state-test.v1
+            dist/windows/native-window*.png
+            dist/windows/native-state-*.v1
             build/windows/native-dependencies.txt
           if-no-files-found: ignore
           retention-days: 7
@@ -83,7 +83,8 @@ jobs:
             dist/windows/*-portable.zip
             dist/windows/SHA256SUMS.txt
             dist/windows/installer-test.log
-            dist/windows/native-window.png
+            dist/windows/native-window*.png
+            dist/windows/native-state-*.v1
             build/windows/native-dependencies.txt
           if-no-files-found: error
           retention-days: 7

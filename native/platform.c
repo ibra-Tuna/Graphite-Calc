@@ -26,7 +26,17 @@ bool graphite_copy_text(const uint8_t *bytes, size_t length) {
     if (converted == count) dst[count] = L'\0';
     GlobalUnlock(mem);
     HWND owner = GetActiveWindow();
-    if (converted != count || !owner || !OpenClipboard(owner)) { GlobalFree(mem); return false; }
+    if (!owner) owner = GetForegroundWindow();
+    DWORD owner_pid = 0;
+    if (owner) (void)GetWindowThreadProcessId(owner, &owner_pid);
+    if (converted != count || !owner || owner_pid != GetCurrentProcessId()) { GlobalFree(mem); return false; }
+    /* An explicitly requested copy can race another process briefly reading the clipboard. */
+    bool opened = false;
+    for (unsigned attempt = 0; attempt < 8; ++attempt) {
+        if (OpenClipboard(owner)) { opened = true; break; }
+        Sleep(8);
+    }
+    if (!opened) { GlobalFree(mem); return false; }
     bool ok = EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, mem) != NULL;
     CloseClipboard();
     if (!ok) GlobalFree(mem);

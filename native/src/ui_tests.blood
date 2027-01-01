@@ -141,3 +141,55 @@ test "persisted exact Ans never becomes false zero for graphing after restart" {
     let small=restored_state(storage.Snapshot{ans:"0",ans_exact:"1/3",memory:"0",memory_exact:"2/3"})
     assert (small.ans-1.0/3.0).abs()<1e-12 && (small.memory-2.0/3.0).abs()<1e-12
 }
+
+// Replay Windows host wire events, not just direct reducer calls. The clipboard probe records
+// Copy's routed payload without touching a physical clipboard during the headless native test.
+fn keyboard_probe(mut s:State,move msg:Msg,move cmds:ui.Cmds<Msg>)->ui.Cmds<Msg> {
+    match move msg {
+        .Key(key) => input_key(mut s,key)
+        .Edit(text) => set_expression(mut s,text)
+        .Run => run_tool(mut s)
+        .Copy => s.feedback=s.result.clone()
+        _ => {}
+    }
+    move cmds
+}
+fn send_wire(mut scene:ui.Scene<Msg>,mut s:State,mut shell:ui.FakeShell, ev:ui.engine.HostEvent) {
+    let .Some(input)=ev.input(0.0,0.0) else {assert false;return}
+    scene.input_with(mut s,input,draw,keyboard_probe)
+    let _=scene.step_with(s,mut shell,ui.OutlineText{},draw)
+}
+test "native Windows host shifted plus and physical Control copy route with no focused field" {
+    let s=State{}
+    let fake=ui.FakeShell{}
+    let scene=ui.Scene.open<Msg>(256,1220.0,800.0)
+    scene.prefer(.Instant)
+    let _=scene.step_with(s,mut fake,ui.OutlineText{},draw)
+    send_wire(mut scene,mut s,mut fake,ui.engine.HostEvent{kind:ui.engine.EV_KEY,mods:0,a:27,b:0,t_ns:1})
+    send_wire(mut scene,mut s,mut fake,ui.engine.HostEvent{kind:ui.engine.EV_TEXT,mods:0,a:50,b:50,t_ns:2})
+    send_wire(mut scene,mut s,mut fake,ui.engine.HostEvent{kind:ui.engine.EV_TEXT,mods:2,a:61,b:43,t_ns:3})
+    send_wire(mut scene,mut s,mut fake,ui.engine.HostEvent{kind:ui.engine.EV_TEXT,mods:0,a:51,b:51,t_ns:4})
+    assert s.expression=="2+3"
+    send_wire(mut scene,mut s,mut fake,ui.engine.HostEvent{kind:ui.engine.EV_KEY,mods:0,a:13,b:0,t_ns:5})
+    assert s.ok && s.result=="5" && s.records.len()==1 && s.records[0].expression=="2+3"
+    send_wire(mut scene,mut s,mut fake,ui.engine.HostEvent{kind:ui.engine.EV_KEY,mods:1,a:99,b:0,t_ns:6})
+    assert s.feedback=="5"
+}
+test "native Windows host shifted plus and physical Control copy with expression field focused" {
+    let s=State{}
+    let fake=ui.FakeShell{}
+    let scene=ui.Scene.open<Msg>(256,1220.0,800.0)
+    scene.prefer(.Instant)
+    let _=scene.step_with(s,mut fake,ui.OutlineText{},draw)
+    let expr=ui.key("frame").child("root").child("workspace").child("calculator").child("display").child("expression")
+    scene.input_with(mut s,.Focus(expr),draw,keyboard_probe)
+    let _=scene.step_with(s,mut fake,ui.OutlineText{},draw)
+    send_wire(mut scene,mut s,mut fake,ui.engine.HostEvent{kind:ui.engine.EV_TEXT,mods:0,a:50,b:50,t_ns:1})
+    send_wire(mut scene,mut s,mut fake,ui.engine.HostEvent{kind:ui.engine.EV_TEXT,mods:2,a:61,b:43,t_ns:2})
+    send_wire(mut scene,mut s,mut fake,ui.engine.HostEvent{kind:ui.engine.EV_TEXT,mods:0,a:51,b:51,t_ns:3})
+    assert s.expression=="2+3"
+    send_wire(mut scene,mut s,mut fake,ui.engine.HostEvent{kind:ui.engine.EV_KEY,mods:0,a:13,b:0,t_ns:4})
+    assert s.ok && s.result=="5"
+    send_wire(mut scene,mut s,mut fake,ui.engine.HostEvent{kind:ui.engine.EV_KEY,mods:1,a:99,b:0,t_ns:5})
+    assert s.feedback=="5"
+}
